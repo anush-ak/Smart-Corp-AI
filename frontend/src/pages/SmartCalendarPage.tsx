@@ -396,7 +396,7 @@ export const SmartCalendarPage: React.FC = () => {
   };
 
   return (
-    <div className="flex-1 flex flex-col h-screen overflow-hidden bg-canvas text-text-primary transition-colors">
+    <div className="flex-1 flex flex-col h-full overflow-hidden bg-canvas text-text-primary transition-colors">
       <PageHeader
         title="Smart Calendar"
         subtitle="Unified schedule combining team events, task deadlines, and approved leaves"

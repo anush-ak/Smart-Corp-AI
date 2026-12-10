@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { User, AuthResponse, AuthContextType } from '../types';
 import { API_BASE_URL } from '../config';
 
@@ -24,82 +24,94 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Validate existing token with /api/auth/me on mount
-  useEffect(() => {
-    const verifyAuth = async () => {
-      const storedToken = localStorage.getItem('smartcorp_token');
-      if (!storedToken) {
-        setIsLoading(false);
-        return;
-      }
-
-      try {
-        const response = await fetch(`${API_BASE_URL}/api/auth/me`, {
-          headers: {
-            Authorization: `Bearer ${storedToken}`,
-          },
-        });
-
-        if (response.ok) {
-          const verifiedUser: User = await response.json();
-          setUser(verifiedUser);
-          localStorage.setItem('smartcorp_user', JSON.stringify(verifiedUser));
-        } else {
-          // Token invalid or expired
-          logout();
-        }
-      } catch (err) {
-        console.error('Failed to verify authentication:', err);
-        // If network error, retain local state if available, but stop loading
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    verifyAuth();
-  }, []);
-
-  const login = async (email: string, password: string): Promise<void> => {
-    setIsLoading(true);
-    setError(null);
-
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ email, password }),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        const message = errorData.detail || (response.status === 401 ? 'Invalid email or password' : `Server error (${response.status})`);
-        const err = new Error(message);
-        (err as any).status = response.status;
-        throw err;
-      }
-
-      const data: AuthResponse = await response.json();
-      setToken(data.access_token);
-      setUser(data.user);
-
-      localStorage.setItem('smartcorp_token', data.access_token);
-      localStorage.setItem('smartcorp_user', JSON.stringify(data.user));
-    } catch (err: any) {
-      setError(err.message || 'An error occurred during authentication');
-      throw err;
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const logout = () => {
+  const clearSession = useCallback(() => {
     setToken(null);
     setUser(null);
     setError(null);
     localStorage.removeItem('smartcorp_token');
     localStorage.removeItem('smartcorp_user');
+  }, []);
+
+  const refreshUser = useCallback(async () => {
+    const storedToken = localStorage.getItem('smartcorp_token');
+    if (!storedToken) {
+      setIsLoading(false);
+      return;
+    }
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/auth/me`, {
+        headers: {
+          Authorization: `Bearer ${storedToken}`,
+        },
+      });
+
+      if (response.ok) {
+        const verifiedUser: User = await response.json();
+        setUser(verifiedUser);
+        localStorage.setItem('smartcorp_user', JSON.stringify(verifiedUser));
+      } else if (response.status === 401 || response.status === 403) {
+        clearSession();
+      }
+    } catch (err) {
+      console.error('Failed to verify authentication:', err);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [clearSession]);
+
+  useEffect(() => {
+    refreshUser();
+  }, [refreshUser]);
+
+  const login = async (email: string, password: string): Promise<void> => {
+    setError(null);
+
+    const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ email: email.trim(), password }),
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      const message =
+        errorData.detail ||
+        (response.status === 401
+          ? 'Invalid email or password'
+          : response.status === 403
+          ? 'Your account is deactivated. Contact your administrator.'
+          : `Authentication failed (${response.status})`);
+      const err = new Error(message);
+      (err as any).status = response.status;
+      setError(message);
+      throw err;
+    }
+
+    const data: AuthResponse = await response.json();
+    setToken(data.access_token);
+    setUser(data.user);
+
+    localStorage.setItem('smartcorp_token', data.access_token);
+    localStorage.setItem('smartcorp_user', JSON.stringify(data.user));
+  };
+
+  const logout = () => {
+    const activeToken = token || localStorage.getItem('smartcorp_token');
+    clearSession();
+    if (activeToken) {
+      fetch(`${API_BASE_URL}/api/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${activeToken}` },
+      }).catch(() => {});
+    }
+  };
+
+  const updateUserState = (updated: User) => {
+    setUser(updated);
+    localStorage.setItem('smartcorp_user', JSON.stringify(updated));
   };
 
   return (
@@ -109,6 +121,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         token,
         login,
         logout,
+        refreshUser,
+        updateUserState,
         isAuthenticated: !!token && !!user,
         isLoading,
         error,

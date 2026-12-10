@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta, timezone
-from typing import List, Optional
+from typing import Optional
 import bcrypt
 import jwt
 from fastapi import Depends, HTTPException, status
@@ -29,7 +29,6 @@ def get_password_hash(password: str) -> str:
 hash_password = get_password_hash
 
 
-
 def create_access_token(
     user_id: int,
     org_id: int,
@@ -56,6 +55,27 @@ def create_access_token(
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
 
 
+def decode_token_to_user(token: str, db: Session) -> Optional[User]:
+    """Decode a JWT and return the active User if valid, else None."""
+    if not token:
+        return None
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        user_id_str = payload.get("sub")
+        org_id_claim = payload.get("org_id")
+        role_claim = payload.get("role")
+        if user_id_str is None or org_id_claim is None or role_claim is None:
+            return None
+        user_id = int(user_id_str)
+    except (jwt.PyJWTError, ValueError):
+        return None
+
+    user = db.query(User).filter(User.id == user_id, User.org_id == org_id_claim).first()
+    if user is None or not user.is_active:
+        return None
+    return user
+
+
 def get_current_user(
     token: str = Depends(oauth2_scheme),
     db: Session = Depends(get_db),
@@ -65,27 +85,9 @@ def get_current_user(
         detail="Could not validate credentials",
         headers={"WWW-Authenticate": "Bearer"},
     )
-    try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-        user_id_str: str = payload.get("sub")
-        org_id_claim: int = payload.get("org_id")
-        role_claim: str = payload.get("role")
-
-        if user_id_str is None or org_id_claim is None or role_claim is None:
-            raise credentials_exception
-
-        user_id = int(user_id_str)
-    except (jwt.PyJWTError, ValueError):
+    user = decode_token_to_user(token, db)
+    if user is None:
         raise credentials_exception
-
-    user = db.query(User).filter(User.id == user_id, User.org_id == org_id_claim).first()
-    if user is None or not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User not found or inactive",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
     return user
 
 

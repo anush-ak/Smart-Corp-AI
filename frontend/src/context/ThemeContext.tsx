@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 
-export type Theme = 'dark' | 'light';
+export type Theme = 'light' | 'dark';
 
 interface ThemeContextType {
   theme: Theme;
@@ -22,8 +22,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch (e) {
       console.warn('Unable to access localStorage for theme preference:', e);
     }
-    // Defaulting strictly to 'dark' per specification
-    return 'dark';
+    return 'light';
   });
 
   useEffect(() => {

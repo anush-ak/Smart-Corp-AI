@@ -1,22 +1,43 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
+import { Loader2 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { LayoutProvider } from './components/ui/LayoutContext';
 import { Sidebar } from './components/Sidebar';
+import { TopNav } from './components/TopNav';
+import { AdminCreateModal } from './components/AdminCreateModal';
+import { ToastViewport } from './components/ui/Primitives';
 import { LoginPage } from './pages/LoginPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { KnowledgeChatPage } from './pages/KnowledgeChatPage';
-import { MeetingConverterPage } from './pages/MeetingConverterPage';
-import { TaskBoardPage } from './pages/TaskBoardPage';
-import { AuditTrailPage } from './pages/AuditTrailPage';
-import { EmailWriterPage } from './pages/EmailWriterPage';
-import { SmartCalendarPage } from './pages/SmartCalendarPage';
-import { LeaveManagementPage } from './pages/LeaveManagementPage';
-import { TeamManagementPage } from './pages/TeamManagementPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { Loader2 } from 'lucide-react';
 import { Role } from './types';
+
+// Lazy-loaded feature modules for fast initial load & clean code splitting
+const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
+const MyWorkspacePage = lazy(() => import('./pages/MyWorkspacePage').then((m) => ({ default: m.MyWorkspacePage })));
+const ProjectsPage = lazy(() => import('./pages/ProjectsPage').then((m) => ({ default: m.ProjectsPage })));
+const TaskBoardPage = lazy(() => import('./pages/TaskBoardPage').then((m) => ({ default: m.TaskBoardPage })));
+const SmartCalendarPage = lazy(() => import('./pages/SmartCalendarPage').then((m) => ({ default: m.SmartCalendarPage })));
+const AssistantPage = lazy(() => import('./pages/AssistantPage').then((m) => ({ default: m.AssistantPage })));
+const KnowledgeChatPage = lazy(() => import('./pages/KnowledgeChatPage').then((m) => ({ default: m.KnowledgeChatPage })));
+const DataAnalystPage = lazy(() => import('./pages/DataAnalystPage').then((m) => ({ default: m.DataAnalystPage })));
+const MeetingConverterPage = lazy(() => import('./pages/MeetingConverterPage').then((m) => ({ default: m.MeetingConverterPage })));
+const ProjectIntelligencePage = lazy(() => import('./pages/ProjectIntelligencePage').then((m) => ({ default: m.ProjectIntelligencePage })));
+const EmailWriterPage = lazy(() => import('./pages/EmailWriterPage').then((m) => ({ default: m.EmailWriterPage })));
+const TeamManagementPage = lazy(() => import('./pages/TeamManagementPage').then((m) => ({ default: m.TeamManagementPage })));
+const DepartmentsPage = lazy(() => import('./pages/DepartmentsPage').then((m) => ({ default: m.DepartmentsPage })));
+const ApprovalsPage = lazy(() => import('./pages/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage })));
+const LeaveManagementPage = lazy(() => import('./pages/LeaveManagementPage').then((m) => ({ default: m.LeaveManagementPage })));
+const PayrollPage = lazy(() => import('./pages/PayrollPage').then((m) => ({ default: m.PayrollPage })));
+const AuditTrailPage = lazy(() => import('./pages/AuditTrailPage').then((m) => ({ default: m.AuditTrailPage })));
+const UserManagementPage = lazy(() => import('./pages/UserManagementPage').then((m) => ({ default: m.UserManagementPage })));
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+
+const RouteFallback: React.FC = () => (
+  <div className="flex-1 flex flex-col items-center justify-center bg-canvas space-y-2.5">
+    <Loader2 size={20} className="animate-spin text-teal-600" strokeWidth={1.75} />
+    <span className="text-xs font-mono text-text-muted">Loading module...</span>
+  </div>
+);
 
 const ProtectedLayout: React.FC = () => {
   const { isAuthenticated, isLoading } = useAuth();
@@ -24,7 +45,7 @@ const ProtectedLayout: React.FC = () => {
   if (isLoading) {
     return (
       <div className="h-screen w-screen bg-canvas flex flex-col items-center justify-center space-y-3">
-        <Loader2 size={24} className="animate-spin text-indigo-500" strokeWidth={1.75} />
+        <Loader2 size={24} className="animate-spin text-teal-600" strokeWidth={1.75} />
         <span className="text-xs text-text-muted font-mono">Loading workspace...</span>
       </div>
     );
@@ -39,8 +60,15 @@ const ProtectedLayout: React.FC = () => {
       <div className="flex h-screen w-screen overflow-hidden bg-canvas text-text-primary">
         <Sidebar />
         <div className="flex-1 flex flex-col overflow-hidden min-w-0">
-          <Outlet />
+          <TopNav />
+          <div className="flex-1 flex flex-col overflow-hidden min-w-0">
+            <Suspense fallback={<RouteFallback />}>
+              <Outlet />
+            </Suspense>
+          </div>
         </div>
+        <AdminCreateModal />
+        <ToastViewport />
       </div>
     </LayoutProvider>
   );
@@ -51,11 +79,9 @@ const RoleRoute: React.FC<{ allowedRoles: Role[]; children: React.ReactNode }> =
   children,
 }) => {
   const { user } = useAuth();
-
   if (!user || !allowedRoles.includes(user.role)) {
     return <Navigate to="/" replace />;
   }
-
   return <>{children}</>;
 };
 
@@ -67,13 +93,19 @@ export const App: React.FC = () => {
           <Routes>
             <Route path="/login" element={<LoginPage />} />
 
-            {/* Protected Application Shell */}
             <Route element={<ProtectedLayout />}>
+              {/* Workspace */}
               <Route path="/" element={<DashboardPage />} />
+              <Route path="/workspace" element={<MyWorkspacePage />} />
+              <Route path="/projects" element={<ProjectsPage />} />
               <Route path="/tasks" element={<TaskBoardPage />} />
               <Route path="/calendar" element={<SmartCalendarPage />} />
+
+              {/* Intelligence */}
+              <Route path="/assistant" element={<AssistantPage />} />
               <Route path="/knowledge" element={<KnowledgeChatPage />} />
               <Route path="/company-brain" element={<Navigate to="/knowledge" replace />} />
+              <Route path="/data-analyst" element={<DataAnalystPage />} />
               <Route
                 path="/meetings"
                 element={
@@ -82,9 +114,31 @@ export const App: React.FC = () => {
                   </RoleRoute>
                 }
               />
+              <Route
+                path="/project-intelligence"
+                element={
+                  <RoleRoute allowedRoles={['Admin', 'Manager']}>
+                    <ProjectIntelligencePage />
+                  </RoleRoute>
+                }
+              />
               <Route path="/email-writer" element={<EmailWriterPage />} />
-              <Route path="/leaves" element={<LeaveManagementPage />} />
+
+              {/* People & Operations */}
               <Route path="/team" element={<TeamManagementPage />} />
+              <Route path="/departments" element={<DepartmentsPage />} />
+              <Route
+                path="/approvals"
+                element={
+                  <RoleRoute allowedRoles={['Admin', 'Manager', 'HR']}>
+                    <ApprovalsPage />
+                  </RoleRoute>
+                }
+              />
+              <Route path="/leaves" element={<LeaveManagementPage />} />
+              <Route path="/payroll" element={<PayrollPage />} />
+
+              {/* Administration */}
               <Route
                 path="/audit"
                 element={
@@ -93,11 +147,18 @@ export const App: React.FC = () => {
                   </RoleRoute>
                 }
               />
+              <Route
+                path="/users"
+                element={
+                  <RoleRoute allowedRoles={['Admin', 'HR']}>
+                    <UserManagementPage />
+                  </RoleRoute>
+                }
+              />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/profile" element={<SettingsPage />} />
             </Route>
 
-            {/* Catch-all */}
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>

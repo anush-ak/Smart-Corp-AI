@@ -1,20 +1,16 @@
 import os
-import re
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Set
 import pypdf
 import chromadb
-from chromadb.config import Settings
 from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
 import google.generativeai as genai
 
 from backend.config import GEMINI_API_KEY
 
-# Configure persistent ChromaDB client at ./chroma_data
 WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHROMA_PATH = os.path.join(WORKSPACE_ROOT, "chroma_data")
 os.makedirs(CHROMA_PATH, exist_ok=True)
 
-# Point ONNX model cache to local folder inside workspace so it works offline and sandboxed
 onnx_cache_dir = os.path.join(CHROMA_PATH, "onnx_cache")
 if os.path.exists(onnx_cache_dir):
     ONNXMiniLM_L6_V2.DOWNLOAD_PATH = onnx_cache_dir
@@ -22,10 +18,9 @@ if os.path.exists(onnx_cache_dir):
 chroma_client = chromadb.PersistentClient(path=CHROMA_PATH)
 collection = chroma_client.get_or_create_collection(
     name="smartcorp_docs",
-    metadata={"hnsw:space": "cosine"}
+    metadata={"hnsw:space": "cosine"},
 )
 
-# Configure Gemini API if key is present with REST transport for strict timeout compliance
 active_gemini_key = os.getenv("GEMINI_API_KEY") or GEMINI_API_KEY
 if active_gemini_key:
     try:
@@ -34,38 +29,25 @@ if active_gemini_key:
         genai.configure(api_key=active_gemini_key)
 
 
-def ingest_pdf(file_path: str, filename: str, org_id: int) -> int:
-    """
-    Extract text page-by-page using PyPDF, split into 500-character chunks
-    with 50-character overlap, and store in ChromaDB with metadata
-    {"org_id": org_id, "filename": filename, "page": page_idx}.
-    Returns total chunk count ingested.
-    """
-    if not os.path.exists(file_path):
-        raise FileNotFoundError(f"PDF file not found: {file_path}")
-
-    reader = pypdf.PdfReader(file_path)
+def _chunk_and_upsert(pages: List[tuple], filename: str, org_id: int) -> int:
     documents: List[str] = []
     metadatas: List[Dict[str, Any]] = []
     ids: List[str] = []
 
     chunk_size = 500
     overlap = 50
-    step = chunk_size - overlap  # 450 chars
+    step = chunk_size - overlap
 
-    for page_idx, page in enumerate(reader.pages, start=1):
-        raw_text = page.extract_text() or ""
-        clean_text = raw_text.strip()
+    for page_idx, raw_text in pages:
+        clean_text = (raw_text or "").strip()
         if not clean_text:
             continue
-
         start = 0
         chunk_num = 0
         while start < len(clean_text):
             end = min(start + chunk_size, len(clean_text))
             chunk = clean_text[start:end].strip()
             if chunk:
-                # Deterministic chunk ID
                 chunk_id = f"org_{org_id}_{filename}_p{page_idx}_c{chunk_num}"
                 ids.append(chunk_id)
                 documents.append(chunk)
@@ -75,23 +57,45 @@ def ingest_pdf(file_path: str, filename: str, org_id: int) -> int:
                     "page": int(page_idx),
                 })
                 chunk_num += 1
-
             if end == len(clean_text):
                 break
             start += step
 
     if ids:
-        collection.upsert(
-            ids=ids,
-            documents=documents,
-            metadatas=metadatas,
-        )
-
+        collection.upsert(ids=ids, documents=documents, metadatas=metadatas)
     return len(ids)
 
 
+def ingest_pdf(file_path: str, filename: str, org_id: int) -> int:
+    if not os.path.exists(file_path):
+        raise FileNotFoundError(f"PDF file not found: {file_path}")
+    reader = pypdf.PdfReader(file_path)
+    pages = [(idx, page.extract_text() or "") for idx, page in enumerate(reader.pages, start=1)]
+    return _chunk_and_upsert(pages, filename, org_id)
+
+
+def ingest_text_file(file_path: str, filename: str, org_id: int) -> int:
+    if not os.path.exists(file_path):
+        raise FileNotFoundError(f"Text file not found: {file_path}")
+    with open(file_path, "r", encoding="utf-8", errors="replace") as f:
+        text = f.read()
+    # Split into virtual pages of ~2200 chars for citation alignment
+    page_len = 2200
+    pages = [
+        (i + 1, text[i * page_len:(i + 1) * page_len])
+        for i in range(max(1, (len(text) + page_len - 1) // page_len))
+    ]
+    return _chunk_and_upsert(pages, filename, org_id)
+
+
+def delete_document_chunks(filename: str, org_id: int) -> None:
+    try:
+        collection.delete(where={"$and": [{"org_id": int(org_id)}, {"filename": filename}]})
+    except Exception as e:
+        print(f"ChromaDB delete chunks warning: {e}")
+
+
 def get_indexed_documents_count(org_id: int) -> int:
-    """Return count of chunks for this org."""
     try:
         results = collection.get(where={"org_id": int(org_id)})
         return len(results.get("ids", []))
@@ -100,13 +104,8 @@ def get_indexed_documents_count(org_id: int) -> int:
 
 
 def generate_grounded_answer_fallback(question: str, citations: List[Dict[str, Any]]) -> str:
-    """
-    Deterministic synthesis fallback when outside LLM is unreachable or in sandboxed mode.
-    Constructs a grounded, strictly cited summary from the top source chunks.
-    """
     if not citations:
         return "Insufficient evidence in uploaded documents."
-
     snippets = []
     for c in citations[:3]:
         fn = c["filename"]
@@ -115,22 +114,14 @@ def generate_grounded_answer_fallback(question: str, citations: List[Dict[str, A
         if len(text_snippet) > 180:
             text_snippet = text_snippet[:177] + "..."
         snippets.append(f"- {text_snippet} [{fn}, Page {pg}]")
-
-    return (
-        f"According to SmartCorp policy documentation:\n\n"
-        + "\n\n".join(snippets)
-    )
+    return "According to SmartCorp policy documentation:\n\n" + "\n\n".join(snippets)
 
 
-def ask_knowledge_base(question: str, org_id: int) -> Dict[str, Any]:
-    """
-    Query ChromaDB for top 4 chunks with strict where={"org_id": org_id} filter.
-    If no relevant chunks are found (or distance is above threshold), return
-    "Insufficient evidence in uploaded documents." with empty citations.
-    Otherwise, call gemini-2.5-flash with a strict grounding prompt instructing
-    it to answer ONLY from the supplied context and cite inline as [Filename, Page X].
-    Return {"answer": ..., "citations": [{"id": ..., "filename": ..., "page": ..., "excerpt": ...]}.
-    """
+def ask_knowledge_base(
+    question: str,
+    org_id: int,
+    allowed_filenames: Optional[Set[str]] = None,
+) -> Dict[str, Any]:
     clean_question = question.strip()
     if not clean_question:
         return {
@@ -138,19 +129,27 @@ def ask_knowledge_base(question: str, org_id: int) -> Dict[str, Any]:
             "citations": [],
         }
 
-    # Query ChromaDB with strict tenant isolation
+    # Build strict tenant + access-level filter before chunks reach Gemini
+    where_clause: Dict[str, Any] = {"org_id": int(org_id)}
+    if allowed_filenames is not None:
+        if len(allowed_filenames) == 0:
+            return {"answer": "Insufficient evidence in uploaded documents.", "citations": []}
+        where_clause = {
+            "$and": [
+                {"org_id": int(org_id)},
+                {"filename": {"$in": list(allowed_filenames)}},
+            ]
+        }
+
     try:
         results = collection.query(
             query_texts=[clean_question],
             n_results=4,
-            where={"org_id": int(org_id)},
+            where=where_clause,
         )
     except Exception as e:
         print(f"ChromaDB query error: {e}")
-        return {
-            "answer": "Insufficient evidence in uploaded documents.",
-            "citations": [],
-        }
+        return {"answer": "Insufficient evidence in uploaded documents.", "citations": []}
 
     docs = results.get("documents", [[]])[0] if results else []
     metas = results.get("metadatas", [[]])[0] if results else []
@@ -158,36 +157,25 @@ def ask_knowledge_base(question: str, org_id: int) -> Dict[str, Any]:
     distances = results.get("distances", [[]])[0] if results else []
 
     if not docs:
-        return {
-            "answer": "Insufficient evidence in uploaded documents.",
-            "citations": [],
-        }
+        return {"answer": "Insufficient evidence in uploaded documents.", "citations": []}
 
-    # Distance check: with cosine distance (0=identical, 1=orthogonal, 2=opposite)
-    # Cosine distance > 0.85 means unrelated
     if distances and distances[0] > 0.85:
-        return {
-            "answer": "Insufficient evidence in uploaded documents.",
-            "citations": [],
-        }
+        return {"answer": "Insufficient evidence in uploaded documents.", "citations": []}
 
-    # Build citations list
     citations: List[Dict[str, Any]] = []
     context_chunks = []
     for doc_id, meta, doc_text in zip(ids, metas, docs):
         fn = meta.get("filename", "Unknown")
+        if allowed_filenames is not None and fn not in allowed_filenames:
+            continue
         pg = meta.get("page", 1)
-        citations.append({
-            "id": doc_id,
-            "filename": fn,
-            "page": pg,
-            "excerpt": doc_text,
-        })
+        citations.append({"id": doc_id, "filename": fn, "page": pg, "excerpt": doc_text})
         context_chunks.append(f"--- Document: {fn} (Page {pg}) ---\n{doc_text}")
 
-    context_str = "\n\n".join(context_chunks)
+    if not citations:
+        return {"answer": "Insufficient evidence in uploaded documents.", "citations": []}
 
-    # Grounding prompt for Gemini
+    context_str = "\n\n".join(context_chunks)
     system_prompt = (
         "You are the SmartCorp AI Enterprise Grounded Knowledge Assistant. "
         "Your task is to answer employee questions strictly and faithfully using ONLY the provided excerpts from official company policies.\n\n"
@@ -203,76 +191,69 @@ def ask_knowledge_base(question: str, org_id: int) -> Dict[str, Any]:
         "Grounded Answer:"
     )
 
-    # Call gemini-2.5-flash (or gemini-2.0-flash) with fast timeout, falling back gracefully if unavailable
     answer_text = None
-    active_gemini_key = os.getenv("GEMINI_API_KEY") or GEMINI_API_KEY
-
-    if active_gemini_key:
+    active_key = os.getenv("GEMINI_API_KEY") or GEMINI_API_KEY
+    if active_key:
         try:
             try:
-                genai.configure(api_key=active_gemini_key, transport="rest")
+                genai.configure(api_key=active_key, transport="rest")
             except Exception:
-                genai.configure(api_key=active_gemini_key)
+                genai.configure(api_key=active_key)
 
-            try:
-                model = genai.GenerativeModel("gemini-2.5-flash")
-                response = model.generate_content(
-                    system_prompt,
-                    generation_config=genai.types.GenerationConfig(
-                        temperature=0.1,
-                        max_output_tokens=800,
-                    ),
-                    request_options={"timeout": 6},
-                )
-                if response and response.text:
-                    answer_text = response.text.strip()
-            except Exception as e_25:
-                print(f"Gemini gemini-2.5-flash unavailable ({e_25}), trying gemini-2.0-flash...")
-                model = genai.GenerativeModel("gemini-2.0-flash")
-                response = model.generate_content(
-                    system_prompt,
-                    generation_config=genai.types.GenerationConfig(
-                        temperature=0.1,
-                        max_output_tokens=800,
-                    ),
-                    request_options={"timeout": 6},
-                )
-                if response and response.text:
-                    answer_text = response.text.strip()
+            for m_name in ("gemini-2.5-flash", "gemini-2.0-flash"):
+                try:
+                    model = genai.GenerativeModel(m_name)
+                    response = model.generate_content(
+                        system_prompt,
+                        generation_config=genai.types.GenerationConfig(
+                            temperature=0.1,
+                            max_output_tokens=800,
+                        ),
+                        request_options={"timeout": 6},
+                    )
+                    if response and response.text:
+                        answer_text = response.text.strip()
+                        break
+                except Exception:
+                    continue
         except Exception as e:
-            # If unavailable, fallback gracefully
             print(f"Gemini response unavailable: {e}")
 
     if not answer_text:
-        # Fallback to deterministic grounded answer
         answer_text = generate_grounded_answer_fallback(clean_question, citations)
 
-    # If answer says insufficient evidence, clear citations
     if "Insufficient evidence in uploaded documents." in answer_text:
-        return {
-            "answer": "Insufficient evidence in uploaded documents.",
-            "citations": [],
-        }
+        return {"answer": "Insufficient evidence in uploaded documents.", "citations": []}
 
-    return {
-        "answer": answer_text,
-        "citations": citations,
-    }
+    return {"answer": answer_text, "citations": citations}
 
 
-def search_knowledge_chunks(query: str, org_id: int, n_results: int = 6) -> List[Dict[str, Any]]:
-    """
-    Semantic search across tenant-isolated ChromaDB chunks.
-    Strictly enforces where={"org_id": int(org_id)}.
-    """
+def search_knowledge_chunks(
+    query: str,
+    org_id: int,
+    n_results: int = 6,
+    allowed_filenames: Optional[Set[str]] = None,
+) -> List[Dict[str, Any]]:
     clean_q = query.strip()
     if not clean_q:
         return []
+
+    where_clause: Dict[str, Any] = {"org_id": int(org_id)}
+    if allowed_filenames is not None:
+        if len(allowed_filenames) == 0:
+            return []
+        where_clause = {
+            "$and": [
+                {"org_id": int(org_id)},
+                {"filename": {"$in": list(allowed_filenames)}},
+            ]
+        }
+
     try:
         results = collection.query(
             query_texts=[clean_q],
             n_results=n_results,
-            where={"org_id": int(org_id)},
+            where=where_clause,
         )
     except Exception as e:
         print(f"ChromaDB search error: {e}")
@@ -285,13 +266,16 @@ def search_knowledge_chunks(query: str, org_id: int, n_results: int = 6) -> List
 
     matches: List[Dict[str, Any]] = []
     for idx, (doc_id, meta, doc_text) in enumerate(zip(ids, metas, docs)):
+        fn = meta.get("filename", "Unknown")
+        if allowed_filenames is not None and fn not in allowed_filenames:
+            continue
         dist = float(distances[idx]) if idx < len(distances) else 1.0
         if dist > 0.9:
             continue
         score = max(0.0, min(1.0, round(1.0 - dist, 2)))
         matches.append({
             "id": doc_id,
-            "filename": meta.get("filename", "Unknown"),
+            "filename": fn,
             "page": int(meta.get("page", 1)),
             "excerpt": doc_text,
             "relevance": score,
@@ -300,22 +284,24 @@ def search_knowledge_chunks(query: str, org_id: int, n_results: int = 6) -> List
 
 
 def get_document_pages_from_store(filename: str, org_id: int, file_path: Optional[str] = None) -> List[Dict[str, Any]]:
-    """
-    Retrieve page-by-page text for a tenant document, reading from the PDF on disk
-    when present and falling back to indexed ChromaDB chunks for that tenant & filename.
-    """
     if file_path and os.path.exists(file_path):
         try:
-            reader = pypdf.PdfReader(file_path)
-            pages = []
-            for page_idx, page in enumerate(reader.pages, start=1):
-                txt = (page.extract_text() or "").strip()
+            if file_path.lower().endswith(".pdf"):
+                reader = pypdf.PdfReader(file_path)
+                pages = []
+                for page_idx, page in enumerate(reader.pages, start=1):
+                    txt = (page.extract_text() or "").strip()
+                    if txt:
+                        pages.append({"page": page_idx, "content": txt})
+                if pages:
+                    return pages
+            else:
+                with open(file_path, "r", encoding="utf-8", errors="replace") as f:
+                    txt = f.read().strip()
                 if txt:
-                    pages.append({"page": page_idx, "content": txt})
-            if pages:
-                return pages
+                    return [{"page": 1, "content": txt}]
         except Exception as e:
-            print(f"PDF direct read fallback to ChromaDB: {e}")
+            print(f"Direct document read fallback to ChromaDB: {e}")
 
     try:
         results = collection.get(
@@ -337,9 +323,6 @@ def get_document_pages_from_store(filename: str, org_id: int, file_path: Optiona
 
 
 def summarize_document(filename: str, title: str, org_id: int, file_path: Optional[str] = None) -> str:
-    """
-    Generate a concise grounded summary of a single tenant-isolated document.
-    """
     pages = get_document_pages_from_store(filename=filename, org_id=org_id, file_path=file_path)
     if not pages:
         return "No indexed text is currently available to summarize for this document."
@@ -381,7 +364,6 @@ def summarize_document(filename: str, title: str, org_id: int, file_path: Option
         except Exception as e:
             print(f"Document summarize Gemini warning: {e}")
 
-    # Deterministic fallback summary from first sentences of each page
     bullets = []
     for p in pages[:5]:
         snippet = p["content"].replace("\n", " ").strip()

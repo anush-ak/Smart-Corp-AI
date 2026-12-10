@@ -12,20 +12,24 @@ export default {
       colors: {
         canvas: 'var(--canvas)',
         sidebar: 'var(--sidebar)',
+        'sidebar-hover': 'var(--sidebar-hover)',
+        'sidebar-border': 'var(--sidebar-border)',
         surface: 'var(--surface)',
         elevated: 'var(--elevated)',
         subtle: 'var(--subtle)',
         border: 'var(--border)',
         primary: 'var(--primary)',
+        'primary-hover': 'var(--primary-hover)',
         'text-primary': 'var(--text-primary)',
         'text-muted': 'var(--text-muted)',
         brand: {
-          DEFAULT: '#6366F1',
-          hover: '#4F46E5',
+          DEFAULT: '#0D9488',
+          hover: '#0F766E',
         },
         semantic: {
-          indigo: '#6366F1',
-          sky: '#38BDF8',
+          teal: '#0D9488',
+          indigo: '#0D9488',
+          sky: '#0284C7',
           emerald: '#10B981',
           amber: '#F59E0B',
           rose: '#F43F5E',
@@ -34,6 +38,9 @@ export default {
       fontFamily: {
         sans: ['Inter', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
         mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace'],
+      },
+      borderRadius: {
+        card: '12px',
       },
     },
   },

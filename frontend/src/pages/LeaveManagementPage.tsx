@@ -345,7 +345,7 @@ export const LeaveManagementPage: React.FC = () => {
   const counts = isApprover ? summary?.org_counts : summary?.my_counts;
 
   return (
-    <div className="flex-1 flex flex-col h-screen overflow-hidden bg-canvas text-text-primary transition-colors">
+    <div className="flex-1 flex flex-col h-full overflow-hidden bg-canvas text-text-primary transition-colors">
       <PageHeader
         title="Leave Management"
         subtitle="Track balances, submit time-off requests, and manage team approvals"

@@ -9,13 +9,18 @@ from backend.database import engine, SessionLocal, Base
 from backend.models import (
     Organization,
     User,
+    Department,
     Project,
+    ProjectMilestone,
     Task,
     Document,
     AuditEvent,
     CalendarEvent,
     LeaveBalance,
     LeaveRequest,
+    PayrollRecord,
+    Announcement,
+    Notification,
 )
 from backend.auth import get_password_hash, hash_password
 
@@ -108,6 +113,112 @@ def ensure_new_feature_defaults(db=None):
                     ),
                 ]
                 db.add_all(starter_events)
+
+            # Seed Departments if empty
+            if db.query(Department).filter(Department.org_id == org.id).count() == 0 and users:
+                dept_names = sorted({(u.department or "Operations") for u in users} | {"Engineering", "Product", "People Ops", "Executive"})
+                for dname in dept_names:
+                    head = next((u for u in users if (u.department or "").lower() == dname.lower()), None)
+                    db.add(
+                        Department(
+                            org_id=org.id,
+                            name=dname,
+                            code=dname[:3].upper(),
+                            description=f"{dname} department operations and delivery unit.",
+                            head_user_id=head.id if head else None,
+                        )
+                    )
+
+            # Seed Project deadlines/departments & Milestones if empty
+            org_projects = db.query(Project).filter(Project.org_id == org.id).all()
+            lead = next((u for u in users if u.role in ("Admin", "Manager")), users[0] if users else None)
+            for idx, proj in enumerate(org_projects):
+                if not proj.department:
+                    proj.department = "Engineering" if idx == 0 else "Executive"
+                if not proj.owner_id and lead:
+                    proj.owner_id = lead.id
+                if not proj.deadline:
+                    proj.deadline = now + timedelta(days=14 + idx * 10)
+                if db.query(ProjectMilestone).filter(ProjectMilestone.project_id == proj.id).count() == 0:
+                    db.add_all([
+                        ProjectMilestone(
+                            org_id=org.id,
+                            project_id=proj.id,
+                            title="Architecture & Access Review",
+                            due_date=now - timedelta(days=2),
+                            completed=True,
+                        ),
+                        ProjectMilestone(
+                            org_id=org.id,
+                            project_id=proj.id,
+                            title="Core Deliverable Sign-off",
+                            due_date=now + timedelta(days=7 + idx * 5),
+                            completed=False,
+                        ),
+                    ])
+
+            # Seed Demo Payroll Records (explicitly flagged is_demo=True) if empty
+            if db.query(PayrollRecord).filter(PayrollRecord.org_id == org.id).count() == 0 and users:
+                cur_month = now.strftime("%Y-%m")
+                prev_month = (now.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+                salary_tiers = {
+                    "Admin": (8500.0, 2200.0, 900.0, 1200.0, 1850.0, 450.0),
+                    "Manager": (7200.0, 1800.0, 750.0, 800.0, 1450.0, 380.0),
+                    "HR": (5800.0, 1450.0, 600.0, 400.0, 1020.0, 310.0),
+                    "Employee": (6400.0, 1600.0, 650.0, 500.0, 1180.0, 340.0),
+                }
+                for u in users:
+                    basic, hra, allow, bonus, tax, pf = salary_tiers.get(u.role, salary_tiers["Employee"])
+                    for m_idx, pm in enumerate([cur_month, prev_month]):
+                        b_amt = bonus if m_idx == 0 else 0.0
+                        net = round(basic + hra + allow + b_amt - tax - pf, 2)
+                        db.add(
+                            PayrollRecord(
+                                org_id=org.id,
+                                user_id=u.id,
+                                pay_month=pm,
+                                basic_salary=basic,
+                                hra=hra,
+                                allowances=allow,
+                                bonus=b_amt,
+                                tax_deduction=tax,
+                                pf_deduction=pf,
+                                other_deductions=0.0,
+                                net_salary=net,
+                                currency="USD",
+                                status="Paid" if m_idx == 1 else "Processed",
+                                is_demo=True,
+                                notes="Sample demonstration payroll record generated during workspace initialization.",
+                                created_by=lead.id if lead else None,
+                            )
+                        )
+
+            # Seed starter Announcement if empty
+            if db.query(Announcement).filter(Announcement.org_id == org.id).count() == 0 and lead:
+                db.add(
+                    Announcement(
+                        org_id=org.id,
+                        created_by=lead.id,
+                        title=f"Welcome to {org.name} Enterprise Workspace",
+                        content="All tasks, Company Brain policy documents, leave requests, and compliance audit logs are now unified in SmartCorp AI.",
+                        priority="Important",
+                        department=None,
+                    )
+                )
+
+            # Seed starter Notification if empty
+            if db.query(Notification).filter(Notification.org_id == org.id).count() == 0:
+                db.add(
+                    Notification(
+                        org_id=org.id,
+                        user_id=None,
+                        title="Workspace Telemetry Active",
+                        message="Real-time updates, role-scoped search, and audit logging are online.",
+                        category="system",
+                        link="/",
+                        is_read=False,
+                    )
+                )
 
         db.commit()
     except Exception as e:

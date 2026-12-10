@@ -4,27 +4,33 @@
 
 @layer base {
   :root {
-    --canvas: #F8FAFC;
-    --sidebar: #FFFFFF;
+    --canvas: #F6F7F9;
+    --sidebar: #0F172A;
+    --sidebar-hover: #1E293B;
+    --sidebar-border: #1E293B;
     --surface: #FFFFFF;
     --elevated: #F1F5F9;
-    --subtle: #F1F5F9;
+    --subtle: #F3F4F6;
     --border: #E2E8F0;
     --text-primary: #0F172A;
     --text-muted: #64748B;
-    --primary: #4F46E5;
+    --primary: #0D9488;
+    --primary-hover: #0F766E;
   }
 
   .dark {
-    --canvas: #090B10;
-    --sidebar: #10131A;
-    --surface: #151922;
-    --elevated: #1B202B;
-    --subtle: #12161F;
-    --border: #252B36;
-    --text-primary: #F8FAFC;
+    --canvas: #090C10;
+    --sidebar: #0B0F17;
+    --sidebar-hover: #161E2E;
+    --sidebar-border: #1E293B;
+    --surface: #11161E;
+    --elevated: #171E29;
+    --subtle: #141A24;
+    --border: #232B38;
+    --text-primary: #F1F5F9;
     --text-muted: #94A3B8;
-    --primary: #6366F1;
+    --primary: #14B8A6;
+    --primary-hover: #0D9488;
   }
 
   body {
@@ -35,14 +41,12 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
-  /* JetBrains Mono with tabular numbers for KPIs, hours, timestamps, badges */
   .tabular-nums, .font-mono {
     font-family: 'JetBrains Mono', monospace;
     font-variant-numeric: tabular-nums;
   }
 }
 
-/* Custom scrollbars matching slate/zinc enterprise palette */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

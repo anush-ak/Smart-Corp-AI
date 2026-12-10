@@ -3,7 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { WS_BASE_URL } from '../config';
 
 export interface WebSocketMessage<T = any> {
-  type: 'TASK_UPDATED' | 'AUDIT_EVENT' | string;
+  type: 'TASK_UPDATED' | 'AUDIT_EVENT' | 'NOTIFICATION' | 'LEAVE_UPDATED' | 'PROJECT_UPDATED' | string;
   payload: T;
 }
 
@@ -21,7 +21,7 @@ export interface WebSocketHookResult {
 }
 
 export const useWebSocket = (options?: UseWebSocketOptions): WebSocketHookResult => {
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const [isConnected, setIsConnected] = useState<boolean>(false);
   const [lastMessage, setLastMessage] = useState<WebSocketMessage | null>(null);
 
@@ -29,16 +29,14 @@ export const useWebSocket = (options?: UseWebSocketOptions): WebSocketHookResult
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isUnmountedRef = useRef<boolean>(false);
 
-  // Keep options in a ref so changes don't re-trigger socket connection
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
   const targetOrgId = options?.orgId || user?.org_id;
 
   const connect = useCallback(() => {
-    if (!targetOrgId || isUnmountedRef.current) return;
+    if (!targetOrgId || !token || isUnmountedRef.current) return;
 
-    // Clean existing socket if any
     if (socketRef.current) {
       try {
         socketRef.current.close();
@@ -49,8 +47,7 @@ export const useWebSocket = (options?: UseWebSocketOptions): WebSocketHookResult
     }
 
     try {
-      // Connect to tenant-scoped room: /ws/{org_id}
-      const wsUrl = `${WS_BASE_URL}/ws/${targetOrgId}`;
+      const wsUrl = `${WS_BASE_URL}/ws/${targetOrgId}?token=${encodeURIComponent(token)}`;
       const ws = new WebSocket(wsUrl);
       socketRef.current = ws;
 
@@ -68,7 +65,6 @@ export const useWebSocket = (options?: UseWebSocketOptions): WebSocketHookResult
           const parsed: WebSocketMessage = JSON.parse(event.data);
           setLastMessage(parsed);
 
-          // Fire optional specific callbacks
           if (optionsRef.current?.onMessage) {
             optionsRef.current.onMessage(parsed);
           }
@@ -79,15 +75,17 @@ export const useWebSocket = (options?: UseWebSocketOptions): WebSocketHookResult
             optionsRef.current.onAuditEvent(parsed.payload);
           }
         } catch {
-          // If non-JSON message (e.g. "pong")
+          // ignore non-JSON e.g. "pong"
         }
       };
 
-      ws.onclose = () => {
+      ws.onclose = (ev) => {
         if (isUnmountedRef.current) return;
         setIsConnected(false);
 
-        // Auto-reconnect after 2.5 seconds
+        // Do not retry if rejected for invalid/expired token (1008)
+        if (ev.code === 1008) return;
+
         if (reconnectTimeoutRef.current) {
           clearTimeout(reconnectTimeoutRef.current);
         }
@@ -95,7 +93,7 @@ export const useWebSocket = (options?: UseWebSocketOptions): WebSocketHookResult
           if (!isUnmountedRef.current) {
             connect();
           }
-        }, 2500);
+        }, 3000);
       };
 
       ws.onerror = () => {
@@ -105,7 +103,7 @@ export const useWebSocket = (options?: UseWebSocketOptions): WebSocketHookResult
     } catch {
       setIsConnected(false);
     }
-  }, [targetOrgId]);
+  }, [targetOrgId, token]);
 
   useEffect(() => {
     isUnmountedRef.current = false;

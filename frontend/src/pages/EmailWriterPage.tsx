@@ -183,7 +183,7 @@ export const EmailWriterPage: React.FC = () => {
   const charCount = generatedBody.length;
 
   return (
-    <div className="flex-1 flex flex-col h-screen overflow-hidden bg-canvas text-text-primary transition-colors">
+    <div className="flex-1 flex flex-col h-full overflow-hidden bg-canvas text-text-primary transition-colors">
       <PageHeader
         title="AI Email & Message Writer"
         subtitle="Draft, refine, and adapt enterprise communications in seconds"

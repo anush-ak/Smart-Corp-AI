@@ -1,9 +1,6 @@
 import socket
 import urllib.parse
-import urllib.request
-import json
-import ssl
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 from backend.config import DATABASE_URL
 
@@ -16,7 +13,7 @@ def get_resolved_db_url(url_str: str) -> str:
     parsed = urllib.parse.urlparse(url_str)
     hostname = parsed.hostname
 
-    if hostname and hostname not in ("localhost", "127.0.0.1"):
+    if hostname and hostname not in ("localhost", "127.0.0.1") and url_str.startswith("postgresql"):
         query_dict = urllib.parse.parse_qs(parsed.query)
         if "hostaddr" not in query_dict:
             ip = None
@@ -33,7 +30,6 @@ def get_resolved_db_url(url_str: str) -> str:
                     continue
 
             if ip:
-                # Strip channel_binding if present as pooler IP doesn't support SCRAM channel binding with hostaddr
                 cleaned_query = {k: v for k, v in query_dict.items() if k != "channel_binding"}
                 cleaned_query["hostaddr"] = [ip]
                 new_query_str = urllib.parse.urlencode(cleaned_query, doseq=True)
@@ -46,11 +42,13 @@ def get_resolved_db_url(url_str: str) -> str:
 
 resolved_url = get_resolved_db_url(DATABASE_URL)
 
-engine = create_engine(
-    resolved_url,
-    pool_pre_ping=True,
-    pool_recycle=300,
-)
+engine_kwargs = {"pool_pre_ping": True}
+if resolved_url.startswith("sqlite"):
+    engine_kwargs["connect_args"] = {"check_same_thread": False}
+else:
+    engine_kwargs["pool_recycle"] = 300
+
+engine = create_engine(resolved_url, **engine_kwargs)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
@@ -64,3 +62,61 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+def run_safe_migrations():
+    """
+    Safely add newly introduced columns to existing tables in PostgreSQL or SQLite
+    without dropping or modifying existing production records.
+    """
+    is_pg = resolved_url.startswith("postgresql")
+    ts_type = "TIMESTAMP WITH TIME ZONE" if is_pg else "DATETIME"
+
+    column_migrations = {
+        "users": [
+            ("designation", "VARCHAR(120)"),
+            ("phone", "VARCHAR(40)"),
+            ("bio", "TEXT"),
+            ("avatar_filename", "VARCHAR(255)"),
+            ("last_login", ts_type),
+        ],
+        "projects": [
+            ("department", "VARCHAR(100)"),
+            ("owner_id", "INTEGER"),
+            ("deadline", ts_type),
+            ("budget_hours", "DOUBLE PRECISION DEFAULT 0.0" if is_pg else "FLOAT DEFAULT 0.0"),
+        ],
+        "tasks": [
+            ("created_by", "INTEGER"),
+            ("completed_at", ts_type),
+            ("updated_at", ts_type),
+        ],
+        "documents": [
+            ("access_level", "VARCHAR(50) DEFAULT 'all' NOT NULL"),
+            ("description", "TEXT"),
+        ],
+        "audit_events": [
+            ("status", "VARCHAR(30) DEFAULT 'SUCCESS' NOT NULL"),
+            ("old_values", "TEXT"),
+            ("new_values", "TEXT"),
+            ("metadata_json", "TEXT"),
+        ],
+    }
+
+    try:
+        inspector = inspect(engine)
+        existing_tables = set(inspector.get_table_names())
+        with engine.begin() as conn:
+            for table, cols in column_migrations.items():
+                if table not in existing_tables:
+                    continue
+                existing_cols = {c["name"] for c in inspector.get_columns(table)}
+                for col_name, col_def in cols:
+                    if col_name not in existing_cols:
+                        if is_pg:
+                            conn.execute(text(f'ALTER TABLE "{table}" ADD COLUMN IF NOT EXISTS {col_name} {col_def}'))
+                        else:
+                            conn.execute(text(f'ALTER TABLE "{table}" ADD COLUMN {col_name} {col_def}'))
+                        print(f"Safe migration: added column {table}.{col_name}")
+    except Exception as mig_err:
+        print(f"Safe migration notice: {mig_err}")

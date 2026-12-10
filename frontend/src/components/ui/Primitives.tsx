@@ -1,7 +1,8 @@
-import React, { useEffect } from 'react';
-import { LucideIcon, Menu, X, AlertCircle, Loader2, Building2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { LucideIcon, X, AlertCircle, Loader2, CheckCircle2, Info } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useLayout } from './LayoutContext';
+import { API_BASE_URL } from '../../config';
 
 interface PageHeaderProps {
   title: string;
@@ -9,7 +10,6 @@ interface PageHeaderProps {
   icon?: LucideIcon;
   badge?: React.ReactNode;
   actions?: React.ReactNode;
-  showTenant?: boolean;
 }
 
 export const PageHeader: React.FC<PageHeaderProps> = ({
@@ -18,56 +18,116 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
   icon: Icon,
   badge,
   actions,
-  showTenant = true,
 }) => {
-  const { user } = useAuth();
-  const { toggleMobileSidebar } = useLayout();
-
   return (
-    <header className="h-14 border-b border-border px-4 sm:px-6 flex items-center justify-between shrink-0 bg-surface/90 backdrop-blur-sm z-20 transition-colors">
+    <div className="px-5 sm:px-6 py-4 border-b border-border flex flex-wrap items-center justify-between gap-3 shrink-0 bg-surface">
       <div className="flex items-center space-x-3 min-w-0">
-        <button
-          type="button"
-          onClick={toggleMobileSidebar}
-          className="lg:hidden p-1.5 rounded-md border border-border bg-subtle text-text-muted hover:text-text-primary transition-colors cursor-pointer"
-          aria-label="Open navigation menu"
-        >
-          <Menu size={16} strokeWidth={1.75} />
-        </button>
-
         {Icon && (
-          <div className="w-8 h-8 rounded-lg bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0">
-            <Icon size={16} strokeWidth={1.75} />
+          <div className="w-9 h-9 rounded-lg bg-teal-600/10 border border-teal-600/20 flex items-center justify-center text-teal-700 dark:text-teal-400 shrink-0">
+            <Icon size={17} strokeWidth={1.75} />
           </div>
         )}
-
         <div className="min-w-0">
           <div className="flex items-center space-x-2">
-            <h1 className="text-sm font-semibold text-text-primary tracking-tight truncate">
+            <h1 className="text-base font-semibold text-text-primary tracking-tight truncate">
               {title}
             </h1>
             {badge}
           </div>
           {subtitle && (
-            <p className="text-[11px] text-text-muted truncate hidden sm:block">
-              {subtitle}
-            </p>
+            <p className="text-xs text-text-muted truncate mt-0.5">{subtitle}</p>
           )}
         </div>
       </div>
 
-      <div className="flex items-center space-x-2.5 shrink-0">
-        {actions}
-        {showTenant && user && (
-          <div className="hidden md:inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-md bg-subtle border border-border text-[11px] font-mono text-text-muted">
-            <Building2 size={12} strokeWidth={1.75} className="text-indigo-500" />
-            <span className="text-text-primary font-medium">{user.org_name}</span>
-          </div>
-        )}
-      </div>
-    </header>
+      {actions && <div className="flex items-center space-x-2 shrink-0">{actions}</div>}
+    </div>
   );
 };
+
+interface AvatarProps {
+  name?: string | null;
+  userId?: number | null;
+  avatarUrl?: string | null;
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+  className?: string;
+}
+
+export const Avatar: React.FC<AvatarProps> = ({
+  name,
+  userId,
+  avatarUrl,
+  size = 'sm',
+  className = '',
+}) => {
+  const { token } = useAuth();
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [avatarUrl, userId]);
+
+  const sizeMap = {
+    xs: 'w-6 h-6 text-[10px]',
+    sm: 'w-7 h-7 text-[11px]',
+    md: 'w-9 h-9 text-xs',
+    lg: 'w-12 h-12 text-sm',
+    xl: 'w-16 h-16 text-base',
+  };
+
+  const initials = (name || 'U')
+    .split(' ')
+    .filter(Boolean)
+    .map((p) => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
+  const resolvedUrl =
+    avatarUrl && token && !imgError
+      ? `${avatarUrl.startsWith('http') ? avatarUrl : `${API_BASE_URL}${avatarUrl}`}?token=${encodeURIComponent(token)}`
+      : null;
+
+  if (resolvedUrl) {
+    return (
+      <img
+        src={resolvedUrl}
+        alt={name || 'User avatar'}
+        onError={() => setImgError(true)}
+        className={`${sizeMap[size]} rounded-full object-cover border border-border shrink-0 bg-subtle ${className}`}
+      />
+    );
+  }
+
+  return (
+    <div
+      className={`${sizeMap[size]} rounded-full bg-teal-600/15 border border-teal-600/25 text-teal-700 dark:text-teal-300 flex items-center justify-center font-mono font-semibold shrink-0 select-none ${className}`}
+    >
+      {initials}
+    </div>
+  );
+};
+
+interface CardProps {
+  children: React.ReactNode;
+  className?: string;
+  onClick?: () => void;
+}
+
+export const Card: React.FC<CardProps> = ({ children, className = '', onClick }) => (
+  <div
+    onClick={onClick}
+    className={`rounded-xl bg-surface border border-border shadow-xs ${
+      onClick ? 'cursor-pointer hover:border-teal-600/40 transition-colors' : ''
+    } ${className}`}
+  >
+    {children}
+  </div>
+);
+
+export const SkeletonBlock: React.FC<{ className?: string }> = ({ className = 'h-4 w-full' }) => (
+  <div className={`animate-pulse rounded bg-elevated ${className}`} />
+);
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'success';
@@ -86,17 +146,17 @@ export const Button: React.FC<ButtonProps> = ({
   ...rest
 }) => {
   const base =
-    'inline-flex items-center justify-center gap-1.5 font-medium rounded-md transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap';
+    'inline-flex items-center justify-center gap-1.5 font-medium rounded-lg transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap';
   const sizes = {
     sm: 'text-xs px-2.5 py-1.5',
     md: 'text-xs px-3.5 py-2',
   };
   const variants = {
-    primary: 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-xs',
-    secondary: 'bg-subtle hover:bg-elevated text-text-primary border border-border',
+    primary: 'bg-teal-600 hover:bg-teal-700 text-white shadow-xs',
+    secondary: 'bg-surface hover:bg-subtle text-text-primary border border-border shadow-2xs',
     ghost: 'text-text-muted hover:text-text-primary hover:bg-subtle',
     danger: 'bg-rose-600/10 hover:bg-rose-600/20 text-rose-600 dark:text-rose-400 border border-rose-500/30',
-    success: 'bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30',
+    success: 'bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30',
   };
 
   return (
@@ -113,7 +173,7 @@ export const Button: React.FC<ButtonProps> = ({
 };
 
 interface BadgeProps {
-  tone?: 'neutral' | 'indigo' | 'sky' | 'emerald' | 'amber' | 'rose';
+  tone?: 'neutral' | 'teal' | 'indigo' | 'sky' | 'emerald' | 'amber' | 'rose';
   children: React.ReactNode;
   className?: string;
 }
@@ -121,16 +181,17 @@ interface BadgeProps {
 export const Badge: React.FC<BadgeProps> = ({ tone = 'neutral', children, className = '' }) => {
   const tones = {
     neutral: 'bg-subtle text-text-muted border-border',
-    indigo: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/25',
-    sky: 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/25',
-    emerald: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25',
-    amber: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25',
-    rose: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/25',
+    teal: 'bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/25',
+    indigo: 'bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/25',
+    sky: 'bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/25',
+    emerald: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25',
+    amber: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25',
+    rose: 'bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/25',
   };
 
   return (
     <span
-      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono font-medium border ${tones[tone]} ${className}`}
+      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-medium border ${tones[tone]} ${className}`}
     >
       {children}
     </span>
@@ -169,7 +230,7 @@ export const Modal: React.FC<ModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[1px] flex items-center justify-center p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -182,7 +243,7 @@ export const Modal: React.FC<ModalProps> = ({
         <div className="px-5 py-4 border-b border-border flex items-center justify-between shrink-0 bg-surface">
           <div className="flex items-center space-x-2.5 min-w-0">
             {Icon && (
-              <div className="w-7 h-7 rounded-md bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+              <div className="w-7 h-7 rounded-lg bg-teal-600/10 border border-teal-600/20 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
                 <Icon size={14} strokeWidth={1.75} />
               </div>
             )}
@@ -213,7 +274,7 @@ export const EmptyState: React.FC<{
   description: string;
   action?: React.ReactNode;
 }> = ({ icon: Icon, title, description, action }) => (
-  <div className="py-12 px-6 text-center rounded-xl border border-dashed border-border bg-surface/60 flex flex-col items-center justify-center space-y-2.5">
+  <div className="py-12 px-6 text-center rounded-xl border border-dashed border-border bg-surface/80 flex flex-col items-center justify-center space-y-2.5">
     <div className="w-10 h-10 rounded-lg bg-subtle border border-border flex items-center justify-center text-text-muted">
       <Icon size={18} strokeWidth={1.75} />
     </div>
@@ -230,7 +291,7 @@ export const ErrorBanner: React.FC<{
   onRetry?: () => void;
   onDismiss?: () => void;
 }> = ({ message, onRetry, onDismiss }) => (
-  <div className="p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs flex items-center justify-between gap-3">
+  <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-700 dark:text-rose-400 text-xs flex items-center justify-between gap-3">
     <div className="flex items-center space-x-2 min-w-0">
       <AlertCircle size={15} className="shrink-0" strokeWidth={1.75} />
       <span className="break-words">{message}</span>
@@ -261,7 +322,43 @@ export const ErrorBanner: React.FC<{
 
 export const LoadingState: React.FC<{ label?: string }> = ({ label = 'Loading workspace data...' }) => (
   <div className="py-16 flex flex-col items-center justify-center space-y-2.5 text-text-muted">
-    <Loader2 size={20} className="animate-spin text-indigo-500" strokeWidth={1.75} />
+    <Loader2 size={20} className="animate-spin text-teal-600" strokeWidth={1.75} />
     <span className="text-xs font-mono">{label}</span>
   </div>
 );
+
+export const ToastViewport: React.FC = () => {
+  const { toasts, dismissToast } = useLayout();
+  if (toasts.length === 0) return null;
+
+  return (
+    <div className="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0">
+      {toasts.map((t) => (
+        <div
+          key={t.id}
+          className="pointer-events-auto rounded-xl bg-surface border border-border shadow-lg p-3.5 flex items-start gap-2.5 text-xs"
+        >
+          {t.tone === 'success' ? (
+            <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+          ) : t.tone === 'error' ? (
+            <AlertCircle size={16} className="text-rose-600 shrink-0 mt-0.5" />
+          ) : (
+            <Info size={16} className="text-teal-600 shrink-0 mt-0.5" />
+          )}
+          <div className="flex-1 min-w-0">
+            <div className="font-semibold text-text-primary">{t.title}</div>
+            {t.message && <div className="text-[11px] text-text-muted mt-0.5">{t.message}</div>}
+          </div>
+          <button
+            type="button"
+            onClick={() => dismissToast(t.id)}
+            className="text-text-muted hover:text-text-primary p-0.5 cursor-pointer"
+            aria-label="Dismiss notification"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+};

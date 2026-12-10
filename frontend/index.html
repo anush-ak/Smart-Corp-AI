@@ -1,22 +1,23 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" class="light">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>SmartCorp AI — Enterprise Operations Copilot</title>
+    <title>Smart Corp AI — Enterprise Operations Platform</title>
     <!-- Prevent theme flash -->
     <script>
       (function() {
         try {
           var t = localStorage.getItem('smartcorp_theme');
-          if (t === 'light') {
+          if (t === 'dark') {
+            document.documentElement.classList.remove('light');
+            document.documentElement.classList.add('dark');
+            document.documentElement.style.colorScheme = 'dark';
+          } else {
             document.documentElement.classList.remove('dark');
             document.documentElement.classList.add('light');
             document.documentElement.style.colorScheme = 'light';
-          } else {
-            document.documentElement.classList.add('dark');
-            document.documentElement.style.colorScheme = 'dark';
           }
         } catch(e) {}
       })();
@@ -24,9 +25,9 @@
     <!-- Fonts: Inter & JetBrains Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   </head>
-  <body class="bg-canvas text-text-primary antialiased selection:bg-indigo-500/20">
+  <body class="bg-canvas text-text-primary antialiased selection:bg-teal-500/20">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

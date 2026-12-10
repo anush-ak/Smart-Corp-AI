@@ -24,21 +24,27 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql import func
 
 from backend.config import ALLOWED_ORIGINS
-from backend.database import SessionLocal, get_db, Base, engine
+from backend.database import SessionLocal, get_db, Base, engine, run_safe_migrations
 from backend.models import (
     User,
     Organization,
     Project,
     Task,
+    TaskActivity,
     AuditEvent,
     Document,
     CalendarEvent,
     LeaveBalance,
     LeaveRequest,
+    PayrollRecord,
+    Announcement,
 )
-from backend.auth import verify_password, create_access_token, get_current_user, require_roles
+from backend.auth import verify_password, create_access_token, decode_token_to_user, get_current_user, require_roles
+from backend.permissions import can_access_document
 from backend.rag_service import (
     ingest_pdf,
+    ingest_text_file,
+    delete_document_chunks,
     ask_knowledge_base,
     get_indexed_documents_count,
     search_knowledge_chunks,
@@ -49,25 +55,47 @@ from backend.create_demo_docs import create_hr_leave_policy, create_remote_work_
 from backend.meeting_service import extract_tasks_from_notes, DraftTaskItem
 from backend.email_service import compose_ai_message
 from backend.seed import ensure_new_feature_defaults, DEFAULT_LEAVE_QUOTAS
+from backend.services.ws_manager import manager
+from backend.services.audit_service import (
+    record_audit_sync,
+    record_audit_and_broadcast,
+    serialize_audit_event,
+    create_notification,
+)
+from backend.routers.users_router import router as users_router, serialize_user
+from backend.routers.projects_router import router as projects_router
+from backend.routers.payroll_router import router as payroll_router
+from backend.routers.intelligence_router import router as intelligence_router
 
 app = FastAPI(
     title="SmartCorp AI API",
     description="Multi-tenant Enterprise Operations Copilot",
-    version="1.0.0",
+    version="2.0.0",
 )
 
+app.include_router(users_router)
+app.include_router(projects_router)
+app.include_router(payroll_router)
+app.include_router(intelligence_router)
+
 # CORS Middleware
+_merged_origins = list(
+    dict.fromkeys(
+        [
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+            "http://localhost:8000",
+            "http://127.0.0.1:8000",
+            "https://smart-corp-ai.vercel.app",
+            *ALLOWED_ORIGINS,
+        ]
+    )
+)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://localhost:8000",
-        "http://127.0.0.1:8000",
-        "https://smart-corp-ai.vercel.app",
-    ],
+    allow_origins=_merged_origins,
     allow_origin_regex=r"(https?://(localhost|127\.0\.0\.1)(:\d+)?)|(https://.*\.vercel\.app)",
     allow_credentials=True,
     allow_methods=["*"],
@@ -104,6 +132,11 @@ class UserResponse(BaseModel):
     org_id: int
     org_name: str
     department: Optional[str] = None
+    designation: Optional[str] = None
+    phone: Optional[str] = None
+    bio: Optional[str] = None
+    has_avatar: bool = False
+    avatar_url: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -120,14 +153,30 @@ def health_check():
     return {
         "status": "ok",
         "app": "SmartCorp AI",
-        "version": "1.0.0",
+        "version": "2.0.0",
     }
 
 
 @app.post("/api/auth/login", response_model=LoginResponse)
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.email == payload.email).first()
+    email_clean = payload.email.strip().lower()
+    user = db.query(User).filter(func.lower(User.email) == email_clean).first()
     if not user or not verify_password(payload.password, user.hashed_password):
+        if user:
+            try:
+                record_audit_sync(
+                    db=db,
+                    org_id=user.org_id,
+                    user_id=user.id,
+                    user_name=user.name,
+                    action="USER_LOGIN_FAILED",
+                    resource_type="auth",
+                    resource_id=str(user.id),
+                    details=f"Failed login attempt for {user.email}.",
+                    status="FAILURE",
+                )
+            except Exception:
+                db.rollback()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
@@ -136,11 +185,14 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     if not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Account is deactivated",
+            detail="Account is deactivated. Contact your administrator.",
         )
 
     org = db.query(Organization).filter(Organization.id == user.org_id).first()
     org_name = org.name if org else "Unknown Organization"
+
+    user.last_login = datetime.now(timezone.utc)
+    db.commit()
 
     token = create_access_token(
         user_id=user.id,
@@ -150,9 +202,9 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
         email=user.email,
     )
 
-    # Log audit event for sign-in
     try:
-        audit_log = AuditEvent(
+        record_audit_sync(
+            db=db,
             org_id=user.org_id,
             user_id=user.id,
             user_name=user.name,
@@ -160,43 +212,41 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
             resource_type="auth",
             resource_id=str(user.id),
             details=f"User {user.name} ({user.role}) logged in successfully.",
+            status="SUCCESS",
         )
-        db.add(audit_log)
-        db.commit()
     except Exception as e:
         db.rollback()
-        # Don't block login if audit logging fails
         print(f"Warning: Failed to log audit event: {e}")
 
     return {
         "access_token": token,
         "token_type": "bearer",
-        "user": {
-            "id": user.id,
-            "email": user.email,
-            "name": user.name,
-            "role": user.role,
-            "org_id": user.org_id,
-            "org_name": org_name,
-            "department": user.department,
-        },
+        "user": serialize_user(user, org_name),
     }
+
+
+@app.post("/api/auth/logout")
+async def logout_endpoint(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    await record_audit_and_broadcast(
+        db=db,
+        user=current_user,
+        action="USER_LOGOUT",
+        resource_type="auth",
+        resource_id=str(current_user.id),
+        details=f"User {current_user.name} ({current_user.role}) signed out.",
+        status="SUCCESS",
+    )
+    return {"logged_out": True}
 
 
 @app.get("/api/auth/me", response_model=UserResponse)
 def get_me(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     org = db.query(Organization).filter(Organization.id == current_user.org_id).first()
     org_name = org.name if org else "Unknown Organization"
-
-    return {
-        "id": current_user.id,
-        "email": current_user.email,
-        "name": current_user.name,
-        "role": current_user.role,
-        "org_id": current_user.org_id,
-        "org_name": org_name,
-        "department": current_user.department,
-    }
+    return serialize_user(current_user, org_name)
 
 
 # Phase 2: Executive Dashboard & Audit Trail Schemas
@@ -246,7 +296,7 @@ class AuditEventResponse(BaseModel):
 
 
 # Phase 2 Endpoints
-@app.get("/api/dashboard/summary", response_model=DashboardSummaryResponse)
+@app.get("/api/dashboard/summary")
 def get_dashboard_summary(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -254,137 +304,368 @@ def get_dashboard_summary(
     org_id = current_user.org_id
     now = datetime.now(timezone.utc)
 
-    # 1. Deterministic KPIs from PostgreSQL
-    active_projects = (
-        db.query(Project)
-        .filter(Project.org_id == org_id, Project.status == "In Progress")
-        .count()
-    )
-
-    overdue_tasks = (
-        db.query(Task)
-        .filter(
-            Task.org_id == org_id,
-            Task.status != "Done",
-            Task.due_date.isnot(None),
-            Task.due_date < now,
-        )
-        .count()
-    )
-
-    completed_tasks = (
-        db.query(Task)
-        .filter(Task.org_id == org_id, Task.status == "Done")
-        .count()
-    )
-
-    pending_approvals = (
-        db.query(Task)
-        .filter(
-            Task.org_id == org_id,
-            Task.status.in_(["Pending Approval", "In Review"]),
-        )
-        .count()
-    )
-
-    # 2. Task Status Breakdown for Donut Chart
-    raw_status_counts = (
-        db.query(Task.status, func.count(Task.id))
-        .filter(Task.org_id == org_id)
-        .group_by(Task.status)
-        .all()
-    )
-
-    status_map = {
-        "Todo": 0,
-        "In Progress": 0,
-        "Pending Approval": 0,
-        "Done": 0,
-    }
-
-    for st, count in raw_status_counts:
-        mapped_st = "Pending Approval" if st == "In Review" else st
-        if mapped_st in status_map:
-            status_map[mapped_st] += count
-        else:
-            status_map[mapped_st] = count
-
-    ordered_statuses = ["Todo", "In Progress", "Pending Approval", "Done"]
-    task_status_breakdown = [
-        TaskStatusBreakdownItem(status=st, count=status_map.get(st, 0))
-        for st in ordered_statuses
-    ]
-
-    # 3. Team Workload
+    # Base task & project queries
+    all_org_tasks = db.query(Task).filter(Task.org_id == org_id).all()
+    all_org_projects = db.query(Project).filter(Project.org_id == org_id).all()
     users = (
         db.query(User)
         .filter(User.org_id == org_id, User.is_active == True)
         .order_by(User.name.asc())
         .all()
     )
+    user_map = {u.id: u for u in users}
 
+    # Employees see personal metrics on primary KPIs when applicable, while Admin/Manager/HR see org-wide metrics
+    scoped_tasks = (
+        [t for t in all_org_tasks if t.assignee_id == current_user.id]
+        if current_user.role == "Employee"
+        else all_org_tasks
+    )
+
+    def _is_overdue(t: Task) -> bool:
+        if t.status == "Done" or not t.due_date:
+            return False
+        dd = t.due_date.replace(tzinfo=timezone.utc) if t.due_date.tzinfo is None else t.due_date
+        return dd < now
+
+    total_tasks = len(scoped_tasks)
+    completed_tasks = sum(1 for t in scoped_tasks if t.status == "Done")
+    overdue_tasks = sum(1 for t in scoped_tasks if _is_overdue(t))
+    pending_approvals = sum(1 for t in scoped_tasks if t.status in ("Pending Approval", "In Review"))
+    active_projects = sum(1 for p in all_org_projects if p.status == "In Progress")
+
+    # Task Status Breakdown for Donut Chart
+    status_map = {
+        "Todo": 0,
+        "In Progress": 0,
+        "Pending Approval": 0,
+        "Done": 0,
+    }
+    for t in scoped_tasks:
+        mapped_st = "Pending Approval" if t.status == "In Review" else t.status
+        status_map[mapped_st] = status_map.get(mapped_st, 0) + 1
+
+    ordered_statuses = ["Todo", "In Progress", "Pending Approval", "Done"]
+    task_status_breakdown = [
+        {"status": st, "count": status_map.get(st, 0)}
+        for st in ordered_statuses
+    ]
+
+    # Team Workload
     team_workload = []
     for u in users:
-        hours = (
-            db.query(func.coalesce(func.sum(Task.estimated_hours), 0.0))
-            .filter(
-                Task.org_id == org_id,
-                Task.assignee_id == u.id,
-                Task.status != "Done",
-            )
-            .scalar()
+        hours = sum(
+            float(t.estimated_hours or 0.0)
+            for t in all_org_tasks
+            if t.assignee_id == u.id and t.status != "Done"
         )
-        team_workload.append(
-            TeamWorkloadItem(
-                user_id=u.id,
-                full_name=u.name,
-                role=u.role,
-                department=u.department or "Operations",
-                est_hours=round(float(hours), 1),
+        team_workload.append({
+            "user_id": u.id,
+            "full_name": u.name,
+            "role": u.role,
+            "department": u.department or "Operations",
+            "avatar_url": f"/api/users/{u.id}/avatar" if u.avatar_filename else None,
+            "est_hours": round(float(hours), 1),
+        })
+    team_workload.sort(key=lambda x: x["est_hours"], reverse=True)
+
+    # Completion Trend (Last 7 days deterministic from created_at / completed_at / due_date)
+    completion_trend = []
+    for offset in range(6, -1, -1):
+        day_dt = (now - timedelta(days=offset)).date()
+        created_cnt = sum(
+            1
+            for t in scoped_tasks
+            if t.created_at and t.created_at.date() <= day_dt
+        )
+        done_cnt = sum(
+            1
+            for t in scoped_tasks
+            if t.status == "Done" and (
+                (t.completed_at and t.completed_at.date() <= day_dt)
+                or (not t.completed_at and t.created_at and t.created_at.date() <= day_dt)
             )
         )
+        completion_trend.append({
+            "date": day_dt.strftime("%b %d"),
+            "total": created_cnt,
+            "completed": done_cnt,
+        })
 
-    # Sort descending by est_hours so the overloaded employee is at index 0
-    team_workload.sort(key=lambda x: x.est_hours, reverse=True)
+    # Project Health overview
+    project_health = []
+    for p in all_org_projects:
+        pt = [t for t in all_org_tasks if t.project_id == p.id]
+        pt_total = len(pt)
+        pt_done = sum(1 for t in pt if t.status == "Done")
+        pt_over = sum(1 for t in pt if _is_overdue(t))
+        prog = round((pt_done / pt_total) * 100) if pt_total > 0 else (100 if p.status == "Completed" else 0)
+        health = "Critical" if (pt_over >= 2 or p.status == "On Hold") else ("At Risk" if pt_over == 1 else "On Track")
+        project_health.append({
+            "id": p.id,
+            "name": p.name,
+            "status": p.status,
+            "department": p.department or "Operations",
+            "progress": prog,
+            "health": health,
+            "total_tasks": pt_total,
+            "completed_tasks": pt_done,
+            "overdue_tasks": pt_over,
+            "deadline": p.deadline.isoformat() if p.deadline else None,
+        })
 
-    kpis_obj = KpisResponse(
-        active_projects=active_projects,
-        overdue_tasks=overdue_tasks,
-        completed_tasks=completed_tasks,
-        pending_approvals=pending_approvals,
+    # Department performance
+    dept_buckets: Dict[str, Dict[str, Any]] = {}
+    for u in users:
+        d = u.department or "Operations"
+        dept_buckets.setdefault(d, {"department": d, "members": 0, "total_tasks": 0, "completed_tasks": 0, "active_hours": 0.0})
+        dept_buckets[d]["members"] += 1
+    for t in all_org_tasks:
+        u = user_map.get(t.assignee_id) if t.assignee_id else None
+        d = (u.department or "Operations") if u else "Unassigned"
+        dept_buckets.setdefault(d, {"department": d, "members": 0, "total_tasks": 0, "completed_tasks": 0, "active_hours": 0.0})
+        dept_buckets[d]["total_tasks"] += 1
+        if t.status == "Done":
+            dept_buckets[d]["completed_tasks"] += 1
+        else:
+            dept_buckets[d]["active_hours"] = round(dept_buckets[d]["active_hours"] + float(t.estimated_hours or 0.0), 1)
+    department_performance = []
+    for d in dept_buckets.values():
+        rate = round((d["completed_tasks"] / d["total_tasks"]) * 100) if d["total_tasks"] > 0 else 0
+        department_performance.append({**d, "completion_rate": rate})
+
+    # Pending leave approvals count
+    pending_leave_count = (
+        db.query(LeaveRequest)
+        .filter(LeaveRequest.org_id == org_id, LeaveRequest.status == "Pending")
+        .count()
+    )
+    approved_leave_count = (
+        db.query(LeaveRequest)
+        .filter(LeaveRequest.org_id == org_id, LeaveRequest.status == "Approved")
+        .count()
     )
 
-    return DashboardSummaryResponse(
-        kpis=kpis_obj,
-        active_projects=active_projects,
-        overdue_tasks=overdue_tasks,
-        completed_tasks=completed_tasks,
-        pending_approvals=pending_approvals,
-        task_status_breakdown=task_status_breakdown,
-        team_workload=team_workload,
+    # Upcoming meetings & deadlines
+    upcoming_cal = (
+        db.query(CalendarEvent)
+        .filter(CalendarEvent.org_id == org_id, CalendarEvent.end_time >= now)
+        .order_by(CalendarEvent.start_time.asc())
+        .limit(4)
+        .all()
     )
+    upcoming_items = [
+        {
+            "id": f"ev-{ev.id}",
+            "title": ev.title,
+            "type": ev.category,
+            "date": ev.start_time.isoformat(),
+            "meta": ev.location or "Workspace",
+        }
+        for ev in upcoming_cal
+    ]
+    for t in sorted([t for t in scoped_tasks if t.status != "Done" and t.due_date], key=lambda x: x.due_date)[:4]:
+        upcoming_items.append({
+            "id": f"task-{t.id}",
+            "title": t.title,
+            "type": "deadline",
+            "date": t.due_date.isoformat(),
+            "meta": f"{t.priority} priority",
+        })
+    upcoming_items.sort(key=lambda x: x["date"])
+    upcoming_items = upcoming_items[:6]
+
+    # Recent activities (Audit for Admin/Manager; own/project task activities for HR/Employee)
+    recent_activities = []
+    if current_user.role in ("Admin", "Manager"):
+        evs = (
+            db.query(AuditEvent)
+            .filter(AuditEvent.org_id == org_id)
+            .order_by(AuditEvent.timestamp.desc())
+            .limit(8)
+            .all()
+        )
+        recent_activities = [
+            {
+                "id": e.id,
+                "actor": e.user_name or "System",
+                "action": e.action,
+                "details": e.details or e.action,
+                "timestamp": e.timestamp.isoformat() if e.timestamp else now.isoformat(),
+            }
+            for e in evs
+        ]
+    else:
+        acts = (
+            db.query(TaskActivity)
+            .filter(TaskActivity.org_id == org_id)
+            .order_by(TaskActivity.created_at.desc())
+            .limit(8)
+            .all()
+        )
+        recent_activities = [
+            {
+                "id": a.id,
+                "actor": a.user_name,
+                "action": a.action,
+                "details": a.details,
+                "timestamp": a.created_at.isoformat() if a.created_at else now.isoformat(),
+            }
+            for a in acts
+        ]
+
+    # Announcements
+    anns = (
+        db.query(Announcement)
+        .filter(Announcement.org_id == org_id)
+        .order_by(Announcement.created_at.desc())
+        .limit(3)
+        .all()
+    )
+    announcements = [
+        {
+            "id": a.id,
+            "title": a.title,
+            "content": a.content,
+            "priority": a.priority,
+            "created_at": a.created_at.isoformat() if a.created_at else None,
+        }
+        for a in anns
+    ]
+
+    # Deterministic Business Insights (never fabricated!)
+    insights: List[Dict[str, str]] = []
+    if overdue_tasks > 0:
+        insights.append({
+            "severity": "critical",
+            "title": f"{overdue_tasks} Overdue Deliverable{'s' if overdue_tasks > 1 else ''}",
+            "detail": "Immediate triage recommended on past-due tasks to prevent milestone slippage.",
+            "link": "/tasks?overdue=true",
+        })
+    overloaded = [w for w in team_workload if w["est_hours"] >= 36]
+    if overloaded and current_user.role in ("Admin", "Manager"):
+        insights.append({
+            "severity": "warning",
+            "title": f"Capacity Alert: {overloaded[0]['full_name']} at {overloaded[0]['est_hours']}h",
+            "detail": "Exceeds 36h threshold against the 40h weekly benchmark. Consider rebalancing.",
+            "link": "/project-intelligence",
+        })
+    if pending_leave_count > 0 and current_user.role in ("Admin", "Manager", "HR"):
+        insights.append({
+            "severity": "info",
+            "title": f"{pending_leave_count} Pending Leave Request{'s' if pending_leave_count > 1 else ''}",
+            "detail": "Awaiting manager/HR approval in the Approvals & Leave queue.",
+            "link": "/approvals",
+        })
+    if not insights:
+        insights.append({
+            "severity": "positive",
+            "title": "Operations On Track",
+            "detail": f"{completed_tasks} of {total_tasks} tracked tasks completed with healthy capacity balance.",
+            "link": "/tasks",
+        })
+
+    # Personal summary (Employee / HR / all roles)
+    my_tasks_list = [t for t in all_org_tasks if t.assignee_id == current_user.id]
+    my_balances = (
+        db.query(LeaveBalance)
+        .filter(LeaveBalance.org_id == org_id, LeaveBalance.user_id == current_user.id, LeaveBalance.year == now.year)
+        .all()
+    )
+    my_latest_pay = (
+        db.query(PayrollRecord)
+        .filter(PayrollRecord.org_id == org_id, PayrollRecord.user_id == current_user.id)
+        .order_by(PayrollRecord.pay_month.desc())
+        .first()
+    )
+    my_summary = {
+        "my_total_tasks": len(my_tasks_list),
+        "my_completed_tasks": sum(1 for t in my_tasks_list if t.status == "Done"),
+        "my_overdue_tasks": sum(1 for t in my_tasks_list if _is_overdue(t)),
+        "my_open_hours": round(sum(float(t.estimated_hours or 0.0) for t in my_tasks_list if t.status != "Done"), 1),
+        "my_leave_remaining": round(sum(max(0.0, float(b.total_days) - float(b.used_days)) for b in my_balances), 1),
+        "latest_payslip_month": my_latest_pay.pay_month if my_latest_pay else None,
+        "latest_payslip_status": my_latest_pay.status if my_latest_pay else None,
+        "hr_pending_leaves": pending_leave_count,
+        "hr_approved_leaves": approved_leave_count,
+        "total_employees": len(users),
+    }
+
+    kpis_obj = {
+        "total_tasks": total_tasks,
+        "active_projects": active_projects,
+        "overdue_tasks": overdue_tasks,
+        "completed_tasks": completed_tasks,
+        "pending_approvals": pending_approvals + (pending_leave_count if current_user.role in ("Admin", "Manager", "HR") else 0),
+    }
+
+    return {
+        "kpis": kpis_obj,
+        "total_tasks": total_tasks,
+        "active_projects": active_projects,
+        "overdue_tasks": overdue_tasks,
+        "completed_tasks": completed_tasks,
+        "pending_approvals": kpis_obj["pending_approvals"],
+        "task_status_breakdown": task_status_breakdown,
+        "team_workload": team_workload,
+        "completion_trend": completion_trend,
+        "project_health": project_health,
+        "department_performance": department_performance,
+        "upcoming_items": upcoming_items,
+        "recent_activities": recent_activities,
+        "announcements": announcements,
+        "insights": insights,
+        "my_summary": my_summary,
+    }
 
 
-@app.get("/api/audit-events", response_model=List[AuditEventResponse])
+@app.get("/api/audit-events")
 def get_audit_events(
+    q: Optional[str] = Query(None),
+    user_id: Optional[int] = Query(None),
+    action: Optional[str] = Query(None),
+    status_filter: Optional[str] = Query(None, alias="status"),
+    start_date: Optional[date] = Query(None),
+    end_date: Optional[date] = Query(None),
+    limit: int = Query(150, ge=1, le=500),
     current_user: User = Depends(require_roles("Admin", "Manager")),
     db: Session = Depends(get_db),
 ):
-    events = (
-        db.query(AuditEvent)
-        .filter(AuditEvent.org_id == current_user.org_id)
-        .order_by(AuditEvent.timestamp.desc())
-        .limit(100)
-        .all()
-    )
-    return events
+    query = db.query(AuditEvent).filter(AuditEvent.org_id == current_user.org_id)
+    if user_id:
+        query = query.filter(AuditEvent.user_id == user_id)
+    if action and action != "All":
+        query = query.filter(AuditEvent.action == action)
+    if status_filter and status_filter != "All":
+        query = query.filter(AuditEvent.status == status_filter)
+    if start_date:
+        start_dt = datetime.combine(start_date, datetime.min.time(), tzinfo=timezone.utc)
+        query = query.filter(AuditEvent.timestamp >= start_dt)
+    if end_date:
+        end_dt = datetime.combine(end_date, datetime.max.time(), tzinfo=timezone.utc)
+        query = query.filter(AuditEvent.timestamp <= end_dt)
+
+    events = query.order_by(AuditEvent.timestamp.desc()).limit(limit).all()
+    serialized = [serialize_audit_event(ev) for ev in events]
+    if q and q.strip():
+        ql = q.strip().lower()
+        serialized = [
+            e
+            for e in serialized
+            if ql in (e["details"] or "").lower()
+            or ql in (e["action"] or "").lower()
+            or ql in (e["user_name"] or "").lower()
+            or ql in (e["resource_type"] or "").lower()
+        ]
+    return serialized
 
 
 def _background_bootstrap():
-    # 1. Ensure all database tables exist
+    # 1. Ensure all database tables exist and run safe additive column migrations
     try:
         Base.metadata.create_all(bind=engine)
-        print("Base.metadata.create_all executed successfully.")
+        run_safe_migrations()
+        print("Base.metadata.create_all and safe migrations executed successfully.")
     except Exception as ddl_err:
         print(f"Base.metadata.create_all notice: {ddl_err}")
 
@@ -494,6 +775,8 @@ class DocumentResponse(BaseModel):
     filename: str
     file_size: int
     category: str
+    access_level: str = "all"
+    description: Optional[str] = None
     chunk_count: int
     created_at: datetime
     uploaded_by: Optional[int] = None
@@ -528,18 +811,23 @@ class KnowledgeAskResponse(BaseModel):
     has_evidence: bool = True
 
 
+def _allowed_org_docs(db: Session, user: User) -> List[Document]:
+    docs = (
+        db.query(Document)
+        .filter(Document.org_id == user.org_id)
+        .order_by(Document.created_at.desc())
+        .all()
+    )
+    return [d for d in docs if can_access_document(user.role, d.access_level)]
+
+
 # Phase 3 Endpoints
 @app.get("/api/documents", response_model=List[DocumentResponse])
 def get_documents(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    docs = (
-        db.query(Document)
-        .filter(Document.org_id == current_user.org_id)
-        .order_by(Document.created_at.desc())
-        .all()
-    )
+    docs = _allowed_org_docs(db, current_user)
     res = []
     for d in docs:
         uploader = db.query(User).filter(User.id == d.uploaded_by).first() if d.uploaded_by else None
@@ -551,6 +839,8 @@ def get_documents(
                 filename=d.filename,
                 file_size=d.file_size,
                 category=d.category,
+                access_level=d.access_level or "all",
+                description=d.description,
                 chunk_count=d.chunk_count,
                 created_at=d.created_at,
                 uploaded_by=d.uploaded_by,
@@ -561,53 +851,71 @@ def get_documents(
 
 
 @app.post("/api/documents/upload", response_model=DocumentResponse)
-def upload_document(
+async def upload_document(
     file: UploadFile = File(...),
     title: Optional[str] = Form(None),
     category: Optional[str] = Form("General Policy"),
+    access_level: Optional[str] = Form("all"),
+    description: Optional[str] = Form(None),
     current_user: User = Depends(require_roles("Admin", "HR")),
     db: Session = Depends(get_db),
 ):
-    if not file.filename.lower().endswith(".pdf"):
+    import re as _re
+    raw_name = os.path.basename(file.filename or "")
+    safe_name = _re.sub(r"[^A-Za-z0-9._-]", "_", raw_name)
+    lower_name = safe_name.lower()
+    if not (lower_name.endswith(".pdf") or lower_name.endswith(".txt") or lower_name.endswith(".md")):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Only text-based PDF documents are supported (.pdf)",
+            detail="Supported formats are PDF (.pdf), Text (.txt), and Markdown (.md).",
+        )
+
+    file_bytes = await file.read()
+    if len(file_bytes) == 0 or len(file_bytes) > 10 * 1024 * 1024:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Document size must be between 1 byte and 10 MB.",
+        )
+    if lower_name.endswith(".pdf") and not file_bytes.startswith(b"%PDF-"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid PDF file header.",
         )
 
     # Secure storage directory per tenant
     upload_dir = os.path.join(os.path.dirname(__file__), "uploads", f"org_{current_user.org_id}")
     os.makedirs(upload_dir, exist_ok=True)
-    file_path = os.path.join(upload_dir, file.filename)
+    file_path = os.path.join(upload_dir, safe_name)
 
     try:
         with open(file_path, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
+            buffer.write(file_bytes)
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to save file: {e}",
         )
 
-    # Run ingest_pdf with strict tenant isolation
+    # Run ingestion with strict tenant isolation
     try:
-        chunk_count = ingest_pdf(
-            file_path=file_path,
-            filename=file.filename,
-            org_id=current_user.org_id,
-        )
+        if lower_name.endswith(".pdf"):
+            chunk_count = ingest_pdf(file_path=file_path, filename=safe_name, org_id=current_user.org_id)
+        else:
+            chunk_count = ingest_text_file(file_path=file_path, filename=safe_name, org_id=current_user.org_id)
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Failed to parse and index PDF: {e}",
+            detail=f"Failed to parse and index document: {e}",
         )
 
+    valid_levels = {"all", "management", "hr_only", "admin_only"}
+    clean_access = access_level if access_level in valid_levels else "all"
     file_size = os.path.getsize(file_path)
-    doc_title = title.strip() if title and title.strip() else file.filename.replace("_", " ").replace(".pdf", "")
+    doc_title = title.strip() if title and title.strip() else os.path.splitext(safe_name)[0].replace("_", " ")
 
-    # Save metadata to PostgreSQL documents table
     doc_record = (
         db.query(Document)
-        .filter(Document.org_id == current_user.org_id, Document.filename == file.filename)
+        .filter(Document.org_id == current_user.org_id, Document.filename == safe_name)
         .first()
     )
     if doc_record:
@@ -615,6 +923,8 @@ def upload_document(
         doc_record.file_path = file_path
         doc_record.file_size = file_size
         doc_record.category = category or "General Policy"
+        doc_record.access_level = clean_access
+        doc_record.description = (description or "").strip() or None
         doc_record.chunk_count = chunk_count
         doc_record.uploaded_by = current_user.id
     else:
@@ -622,10 +932,12 @@ def upload_document(
             org_id=current_user.org_id,
             uploaded_by=current_user.id,
             title=doc_title,
-            filename=file.filename,
+            filename=safe_name,
             file_path=file_path,
             file_size=file_size,
             category=category or "General Policy",
+            access_level=clean_access,
+            description=(description or "").strip() or None,
             chunk_count=chunk_count,
         )
         db.add(doc_record)
@@ -633,19 +945,16 @@ def upload_document(
     db.commit()
     db.refresh(doc_record)
 
-    # Log audit event for tenant compliance
     try:
-        audit_log = AuditEvent(
-            org_id=current_user.org_id,
-            user_id=current_user.id,
-            user_name=current_user.name,
+        await record_audit_and_broadcast(
+            db=db,
+            user=current_user,
             action="DOCUMENT_UPLOAD",
             resource_type="document",
             resource_id=str(doc_record.id),
-            details=f"Uploaded and indexed policy document '{file.filename}' ({chunk_count} chunks).",
+            details=f"Uploaded and indexed '{safe_name}' ({chunk_count} chunks, access={clean_access}).",
+            new_values={"title": doc_title, "access_level": clean_access},
         )
-        db.add(audit_log)
-        db.commit()
     except Exception as e:
         db.rollback()
         print(f"Warning: Failed to log audit event: {e}")
@@ -657,6 +966,8 @@ def upload_document(
         filename=doc_record.filename,
         file_size=doc_record.file_size,
         category=doc_record.category,
+        access_level=doc_record.access_level,
+        description=doc_record.description,
         chunk_count=doc_record.chunk_count,
         created_at=doc_record.created_at,
         uploaded_by=doc_record.uploaded_by,
@@ -670,29 +981,28 @@ def ask_knowledge(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    # Runs ask_knowledge_base strictly scoped to current_user.org_id
+    allowed_docs = _allowed_org_docs(db, current_user)
+    allowed_filenames = {d.filename for d in allowed_docs}
+
     result = ask_knowledge_base(
         question=payload.question,
         org_id=current_user.org_id,
+        allowed_filenames=allowed_filenames,
     )
     citations = [CitationItem(**c) for c in result["citations"]]
     cited_filenames = list({c.filename for c in citations})
     related_docs: List[RelatedDocumentItem] = []
     if cited_filenames:
-        matching_docs = (
-            db.query(Document)
-            .filter(Document.org_id == current_user.org_id, Document.filename.in_(cited_filenames))
-            .all()
-        )
-        for d in matching_docs:
-            related_docs.append(
-                RelatedDocumentItem(
-                    id=d.id,
-                    title=d.title,
-                    filename=d.filename,
-                    category=d.category,
+        for d in allowed_docs:
+            if d.filename in cited_filenames:
+                related_docs.append(
+                    RelatedDocumentItem(
+                        id=d.id,
+                        title=d.title,
+                        filename=d.filename,
+                        category=d.category,
+                    )
                 )
-            )
     has_evidence = (
         len(citations) > 0
         and "Insufficient evidence in uploaded documents." not in result["answer"]
@@ -712,27 +1022,30 @@ def search_documents_and_knowledge(
     db: Session = Depends(get_db),
 ):
     clean_q = q.strip()
-    org_docs = (
-        db.query(Document)
-        .filter(Document.org_id == current_user.org_id)
-        .all()
-    )
+    allowed_docs = _allowed_org_docs(db, current_user)
+    allowed_filenames = {d.filename for d in allowed_docs}
     matched_docs = [
         {
             "id": d.id,
             "title": d.title,
             "filename": d.filename,
             "category": d.category,
+            "access_level": d.access_level or "all",
             "chunk_count": d.chunk_count,
             "file_size": d.file_size,
             "created_at": d.created_at,
         }
-        for d in org_docs
+        for d in allowed_docs
         if clean_q.lower() in d.title.lower()
         or clean_q.lower() in d.filename.lower()
         or clean_q.lower() in d.category.lower()
     ]
-    chunk_matches = search_knowledge_chunks(query=clean_q, org_id=current_user.org_id, n_results=6)
+    chunk_matches = search_knowledge_chunks(
+        query=clean_q,
+        org_id=current_user.org_id,
+        n_results=6,
+        allowed_filenames=allowed_filenames,
+    )
     return {
         "query": clean_q,
         "documents": matched_docs,
@@ -753,6 +1066,8 @@ def get_document_detail(
     )
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+    if not can_access_document(current_user.role, doc.access_level):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have permission to view this restricted document.")
 
     uploader = db.query(User).filter(User.id == doc.uploaded_by).first() if doc.uploaded_by else None
     pages = get_document_pages_from_store(
@@ -762,16 +1077,9 @@ def get_document_detail(
     )
     has_pdf_file = bool(doc.file_path and os.path.exists(doc.file_path))
 
-    related_docs = (
-        db.query(Document)
-        .filter(
-            Document.org_id == current_user.org_id,
-            Document.id != doc.id,
-        )
-        .order_by(Document.created_at.desc())
-        .limit(4)
-        .all()
-    )
+    allowed_related = [
+        r for r in _allowed_org_docs(db, current_user) if r.id != doc.id
+    ][:4]
 
     return {
         "id": doc.id,
@@ -780,6 +1088,8 @@ def get_document_detail(
         "filename": doc.filename,
         "file_size": doc.file_size,
         "category": doc.category,
+        "access_level": doc.access_level or "all",
+        "description": doc.description,
         "chunk_count": doc.chunk_count,
         "created_at": doc.created_at,
         "uploader_name": uploader.name if uploader else "System / HR",
@@ -787,7 +1097,7 @@ def get_document_detail(
         "pages": pages,
         "related_documents": [
             {"id": r.id, "title": r.title, "filename": r.filename, "category": r.category}
-            for r in related_docs
+            for r in allowed_related
         ],
     }
 
@@ -805,6 +1115,8 @@ def summarize_org_document(
     )
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+    if not can_access_document(current_user.role, doc.access_level):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to restricted document.")
 
     summary = summarize_document(
         filename=doc.filename,
@@ -833,58 +1145,73 @@ def download_org_document(
     )
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+    if not can_access_document(current_user.role, doc.access_level):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to restricted document.")
     if not doc.file_path or not os.path.exists(doc.file_path):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Original PDF binary is not on disk; view indexed pages in Company Brain.",
+            detail="Original document binary is not on disk; view indexed pages in Company Brain.",
         )
+    media = "application/pdf" if doc.filename.lower().endswith(".pdf") else "text/plain"
     return FileResponse(
         path=doc.file_path,
-        media_type="application/pdf",
+        media_type=media,
         filename=doc.filename,
     )
+
+
+@app.delete("/api/documents/{doc_id}")
+async def delete_org_document(
+    doc_id: int,
+    current_user: User = Depends(require_roles("Admin", "HR")),
+    db: Session = Depends(get_db),
+):
+    doc = (
+        db.query(Document)
+        .filter(Document.id == doc_id, Document.org_id == current_user.org_id)
+        .first()
+    )
+    if not doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+
+    fn = doc.filename
+    if doc.file_path and os.path.exists(doc.file_path) and "demo_docs" not in doc.file_path:
+        try:
+            os.remove(doc.file_path)
+        except Exception:
+            pass
+    delete_document_chunks(fn, current_user.org_id)
+    db.delete(doc)
+    db.commit()
+
+    await record_audit_and_broadcast(
+        db=db,
+        user=current_user,
+        action="DOCUMENT_DELETED",
+        resource_type="document",
+        resource_id=str(doc_id),
+        details=f"{current_user.name} deleted document '{fn}'.",
+    )
+    return {"deleted": True, "id": doc_id}
 
 
 # =============================================================================
 # Phase 4: Real-Time WebSockets & Task Management
 # =============================================================================
 
-class ConnectionManager:
-    def __init__(self):
-        # org_id -> list of active WebSockets
-        self.active_connections: Dict[int, List[WebSocket]] = {}
-
-    async def connect(self, org_id: int, websocket: WebSocket):
-        await websocket.accept()
-        if org_id not in self.active_connections:
-            self.active_connections[org_id] = []
-        self.active_connections[org_id].append(websocket)
-
-    def disconnect(self, org_id: int, websocket: WebSocket):
-        if org_id in self.active_connections:
-            if websocket in self.active_connections[org_id]:
-                self.active_connections[org_id].remove(websocket)
-            if not self.active_connections[org_id]:
-                del self.active_connections[org_id]
-
-    async def broadcast_to_org(self, org_id: int, message: Dict[str, Any]):
-        if org_id not in self.active_connections:
-            return
-        dead_connections = []
-        for connection in list(self.active_connections[org_id]):
-            try:
-                await connection.send_json(message)
-            except Exception:
-                dead_connections.append(connection)
-        for dead in dead_connections:
-            self.disconnect(org_id, dead)
-
-
-manager = ConnectionManager()
-
-
 @app.websocket("/ws/{org_id}")
-async def websocket_endpoint(websocket: WebSocket, org_id: int):
+async def websocket_endpoint(websocket: WebSocket, org_id: int, token: Optional[str] = Query(None)):
+    # Strictly verify JWT and tenant org_id membership before accepting socket
+    db = SessionLocal()
+    try:
+        user = decode_token_to_user(token or "", db) if token else None
+    finally:
+        db.close()
+
+    if not user or user.org_id != org_id:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
     await manager.connect(org_id, websocket)
     try:
         while True:
@@ -926,6 +1253,7 @@ class TaskResponse(BaseModel):
     assignee_id: Optional[int] = None
     assignee_name: Optional[str] = None
     assignee_role: Optional[str] = None
+    assignee_avatar_url: Optional[str] = None
     title: str
     description: Optional[str] = None
     status: str
@@ -946,12 +1274,14 @@ class TaskUpdateRequest(BaseModel):
     estimated_hours: Optional[float] = None
     due_date: Optional[str] = None
     title: Optional[str] = None
+    description: Optional[str] = None
 
 
 def serialize_task(task: Task) -> TaskResponse:
     project_name = task.project.name if task.project else None
     assignee_name = task.assignee.name if task.assignee else "Unassigned"
     assignee_role = task.assignee.role if task.assignee else None
+    assignee_avatar = f"/api/users/{task.assignee.id}/avatar" if (task.assignee and task.assignee.avatar_filename) else None
     return TaskResponse(
         id=task.id,
         org_id=task.org_id,
@@ -960,6 +1290,7 @@ def serialize_task(task: Task) -> TaskResponse:
         assignee_id=task.assignee_id,
         assignee_name=assignee_name,
         assignee_role=assignee_role,
+        assignee_avatar_url=assignee_avatar,
         title=task.title,
         description=task.description,
         status=task.status,
@@ -1177,6 +1508,9 @@ async def update_task(
     if payload.title is not None:
         task.title = payload.title.strip()
 
+    if payload.description is not None:
+        task.description = payload.description.strip() or None
+
     if payload.due_date is not None:
         try:
             if payload.due_date:
@@ -1193,7 +1527,24 @@ async def update_task(
     db.refresh(task)
 
     change_desc = ", ".join(details_parts) if details_parts else "updated task details"
-    audit_log = AuditEvent(
+    if payload.status == "Done":
+        task.completed_at = datetime.now(timezone.utc)
+        db.commit()
+
+    db.add(
+        TaskActivity(
+            org_id=current_user.org_id,
+            task_id=task.id,
+            user_id=current_user.id,
+            user_name=current_user.name,
+            action="UPDATED",
+            details=change_desc,
+        )
+    )
+    db.commit()
+
+    audit_log = record_audit_sync(
+        db=db,
         org_id=current_user.org_id,
         user_id=current_user.id,
         user_name=current_user.name,
@@ -1201,32 +1552,19 @@ async def update_task(
         resource_type="task",
         resource_id=str(task.id),
         details=f"{current_user.name} ({current_user.role}) updated task #{task.id} '{task.title}': {change_desc}.",
+        new_values={"status": task.status, "priority": task.priority, "assignee_id": task.assignee_id},
     )
-    db.add(audit_log)
-    db.commit()
-    db.refresh(audit_log)
 
     resp = serialize_task(task)
     resp_dict = resp.model_dump(mode="json")
 
-    # Broadcast to org via WebSocket
     await manager.broadcast_to_org(current_user.org_id, {
         "type": "TASK_UPDATED",
         "payload": resp_dict,
     })
     await manager.broadcast_to_org(current_user.org_id, {
         "type": "AUDIT_EVENT",
-        "payload": {
-            "id": audit_log.id,
-            "org_id": audit_log.org_id,
-            "user_id": audit_log.user_id,
-            "user_name": audit_log.user_name,
-            "action": audit_log.action,
-            "resource_type": audit_log.resource_type,
-            "resource_id": audit_log.resource_id,
-            "details": audit_log.details,
-            "timestamp": audit_log.timestamp.isoformat() if audit_log.timestamp else datetime.now(timezone.utc).isoformat(),
-        },
+        "payload": serialize_audit_event(audit_log),
     })
 
     return resp
@@ -1242,44 +1580,15 @@ async def _record_audit_and_broadcast(
     ws_event_type: Optional[str] = None,
     ws_payload: Optional[Any] = None,
 ):
-    """Persist an org-scoped audit event and broadcast optional domain & audit events over WebSocket."""
-    audit_log = AuditEvent(
-        org_id=user.org_id,
-        user_id=user.id,
-        user_name=user.name,
+    await record_audit_and_broadcast(
+        db=db,
+        user=user,
         action=action,
         resource_type=resource_type,
         resource_id=resource_id,
         details=details,
-    )
-    db.add(audit_log)
-    db.commit()
-    db.refresh(audit_log)
-
-    if ws_event_type:
-        await manager.broadcast_to_org(
-            user.org_id,
-            {"type": ws_event_type, "payload": ws_payload or {}},
-        )
-
-    await manager.broadcast_to_org(
-        user.org_id,
-        {
-            "type": "AUDIT_EVENT",
-            "payload": {
-                "id": audit_log.id,
-                "org_id": audit_log.org_id,
-                "user_id": audit_log.user_id,
-                "user_name": audit_log.user_name,
-                "action": audit_log.action,
-                "resource_type": audit_log.resource_type,
-                "resource_id": audit_log.resource_id,
-                "details": audit_log.details,
-                "timestamp": audit_log.timestamp.isoformat()
-                if audit_log.timestamp
-                else datetime.now(timezone.utc).isoformat(),
-            },
-        },
+        ws_event_type=ws_event_type,
+        ws_payload=ws_payload,
     )
 
 
@@ -1323,6 +1632,9 @@ def get_team_directory(
             "email": u.email,
             "role": u.role,
             "department": u.department or "Operations",
+            "designation": u.designation or u.role,
+            "has_avatar": bool(u.avatar_filename),
+            "avatar_url": f"/api/users/{u.id}/avatar" if u.avatar_filename else None,
             "est_hours": round(float(active_hours or 0.0), 1),
             "open_tasks": int(open_tasks or 0),
         })
@@ -2231,6 +2543,15 @@ async def approve_leave_request(
     db.refresh(lv)
 
     serialized = _serialize_leave_request(lv)
+    await create_notification(
+        db=db,
+        org_id=current_user.org_id,
+        user_id=lv.user_id,
+        title="Leave Request Approved",
+        message=f"Your {lv.leave_type} ({lv.start_date} to {lv.end_date}) was approved by {current_user.name}.",
+        category="leave",
+        link="/leaves",
+    )
     await _record_audit_and_broadcast(
         db=db,
         user=current_user,
@@ -2279,6 +2600,15 @@ async def reject_leave_request(
     db.refresh(lv)
 
     serialized = _serialize_leave_request(lv)
+    await create_notification(
+        db=db,
+        org_id=current_user.org_id,
+        user_id=lv.user_id,
+        title="Leave Request Rejected",
+        message=f"Your {lv.leave_type} ({lv.start_date} to {lv.end_date}) was rejected: {lv.review_note}",
+        category="leave",
+        link="/leaves",
+    )
     await _record_audit_and_broadcast(
         db=db,
         user=current_user,

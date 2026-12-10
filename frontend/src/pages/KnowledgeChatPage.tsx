@@ -86,6 +86,7 @@ export const KnowledgeChatPage: React.FC = () => {
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploadTitle, setUploadTitle] = useState<string>('');
   const [uploadCategory, setUploadCategory] = useState<string>('HR & People Ops');
+  const [uploadAccessLevel, setUploadAccessLevel] = useState<string>('all');
   const [isUploading, setIsUploading] = useState<boolean>(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
@@ -290,6 +291,7 @@ export const KnowledgeChatPage: React.FC = () => {
     formData.append('file', uploadFile);
     if (uploadTitle) formData.append('title', uploadTitle);
     formData.append('category', uploadCategory);
+    formData.append('access_level', uploadAccessLevel);
 
     try {
       const res = await fetch(`${API_BASE_URL}/api/documents/upload`, {
@@ -373,7 +375,7 @@ export const KnowledgeChatPage: React.FC = () => {
     : documents;
 
   return (
-    <div className="flex-1 flex flex-col h-screen overflow-hidden bg-canvas text-text-primary transition-colors">
+    <div className="flex-1 flex flex-col h-full overflow-hidden bg-canvas text-text-primary transition-colors">
       <PageHeader
         title="Company Brain"
         subtitle="Organizational knowledge assistant grounded in tenant-isolated company documents"
@@ -766,7 +768,26 @@ export const KnowledgeChatPage: React.FC = () => {
                   {inspectedDoc.has_pdf_file && (
                     <Button variant="primary" size="sm" onClick={handleDownloadPdf}>
                       <Download size={12} />
-                      <span>Download PDF</span>
+                      <span>Download</span>
+                    </Button>
+                  )}
+                  {canUpload && (
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={async () => {
+                        if (!token) return;
+                        const r = await fetch(`${API_BASE_URL}/api/documents/${inspectedDoc.id}`, {
+                          method: 'DELETE',
+                          headers: { Authorization: `Bearer ${token}` },
+                        });
+                        if (r.ok) {
+                          setInspectedDoc(null);
+                          fetchDocuments();
+                        }
+                      }}
+                    >
+                      Delete
                     </Button>
                   )}
                 </div>
@@ -851,17 +872,17 @@ export const KnowledgeChatPage: React.FC = () => {
 
           <div>
             <label className="block text-[11px] font-medium text-text-primary mb-1.5">
-              PDF Document <span className="text-rose-500">*</span>
+              Document File (.pdf, .txt, .md) <span className="text-rose-500">*</span>
             </label>
             <input
               type="file"
               ref={fileInputRef}
-              accept=".pdf"
+              accept=".pdf,.txt,.md"
               onChange={(e) => {
                 if (e.target.files && e.target.files[0]) {
                   setUploadFile(e.target.files[0]);
                   if (!uploadTitle) {
-                    setUploadTitle(e.target.files[0].name.replace('.pdf', '').replace(/_/g, ' '));
+                    setUploadTitle(e.target.files[0].name.replace(/\.[^.]+$/, '').replace(/_/g, ' '));
                   }
                 }
               }}
@@ -879,25 +900,42 @@ export const KnowledgeChatPage: React.FC = () => {
               value={uploadTitle}
               onChange={(e) => setUploadTitle(e.target.value)}
               placeholder="e.g., Annual Travel & Expense Policy"
-              className="w-full bg-canvas border border-border focus:border-indigo-500 rounded-lg px-3 py-2 text-xs text-text-primary outline-none"
+              className="w-full bg-canvas border border-border focus:border-teal-600 rounded-lg px-3 py-2 text-xs text-text-primary outline-none"
             />
           </div>
 
-          <div>
-            <label className="block text-[11px] font-medium text-text-primary mb-1.5">
-              Category
-            </label>
-            <select
-              value={uploadCategory}
-              onChange={(e) => setUploadCategory(e.target.value)}
-              className="w-full bg-canvas border border-border focus:border-indigo-500 rounded-lg px-3 py-2 text-xs text-text-primary outline-none"
-            >
-              <option value="HR & People Ops">HR & People Ops</option>
-              <option value="Operations">Operations</option>
-              <option value="IT & Security">IT & Security</option>
-              <option value="Legal & Compliance">Legal & Compliance</option>
-              <option value="General Policy">General Policy</option>
-            </select>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-medium text-text-primary mb-1.5">
+                Category
+              </label>
+              <select
+                value={uploadCategory}
+                onChange={(e) => setUploadCategory(e.target.value)}
+                className="w-full bg-canvas border border-border focus:border-teal-600 rounded-lg px-3 py-2 text-xs text-text-primary outline-none"
+              >
+                <option value="HR & People Ops">HR & People Ops</option>
+                <option value="Operations">Operations</option>
+                <option value="IT & Security">IT & Security</option>
+                <option value="Legal & Compliance">Legal & Compliance</option>
+                <option value="General Policy">General Policy</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-text-primary mb-1.5">
+                Access Level
+              </label>
+              <select
+                value={uploadAccessLevel}
+                onChange={(e) => setUploadAccessLevel(e.target.value)}
+                className="w-full bg-canvas border border-border focus:border-teal-600 rounded-lg px-3 py-2 text-xs text-text-primary outline-none"
+              >
+                <option value="all">All Employees</option>
+                <option value="management">Management Only</option>
+                <option value="hr_only">HR & Admin Only</option>
+                <option value="admin_only">Admin Only</option>
+              </select>
+            </div>
           </div>
 
           <div className="pt-2 flex items-center justify-end space-x-2">

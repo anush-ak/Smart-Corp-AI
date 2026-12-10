@@ -8,6 +8,14 @@ export interface User {
   org_id: number;
   org_name: string;
   department?: string;
+  designation?: string;
+  phone?: string | null;
+  bio?: string | null;
+  has_avatar?: boolean;
+  avatar_url?: string | null;
+  is_active?: boolean;
+  last_login?: string | null;
+  created_at?: string | null;
 }
 
 export interface AuthResponse {
@@ -21,6 +29,8 @@ export interface AuthContextType {
   token: string | null;
   login: (email: string, password: string) => Promise<void>;
   logout: () => void;
+  refreshUser: () => Promise<void>;
+  updateUserState: (updated: User) => void;
   isAuthenticated: boolean;
   isLoading: boolean;
   error: string | null;
@@ -36,6 +46,7 @@ export interface TeamWorkloadMember {
   full_name: string;
   role: Role;
   department?: string;
+  avatar_url?: string | null;
   est_hours: number;
 }
 
@@ -45,23 +56,88 @@ export interface TeamMember {
   email: string;
   role: Role;
   department: string;
+  designation?: string;
+  has_avatar?: boolean;
+  avatar_url?: string | null;
   est_hours: number;
   open_tasks: number;
 }
 
 export interface DashboardSummary {
   kpis: {
+    total_tasks?: number;
     active_projects: number;
     overdue_tasks: number;
     completed_tasks: number;
     pending_approvals: number;
   };
+  total_tasks?: number;
   active_projects: number;
   overdue_tasks: number;
   completed_tasks: number;
   pending_approvals: number;
   task_status_breakdown: TaskStatusCount[];
   team_workload: TeamWorkloadMember[];
+  completion_trend?: Array<{ date: string; total: number; completed: number }>;
+  project_health?: Array<{
+    id: number;
+    name: string;
+    status: string;
+    department: string;
+    progress: number;
+    health: 'On Track' | 'At Risk' | 'Critical' | string;
+    total_tasks: number;
+    completed_tasks: number;
+    overdue_tasks: number;
+    deadline?: string | null;
+  }>;
+  department_performance?: Array<{
+    department: string;
+    members: number;
+    total_tasks: number;
+    completed_tasks: number;
+    active_hours: number;
+    completion_rate: number;
+  }>;
+  upcoming_items?: Array<{
+    id: string;
+    title: string;
+    type: string;
+    date: string;
+    meta: string;
+  }>;
+  recent_activities?: Array<{
+    id: number;
+    actor: string;
+    action: string;
+    details: string;
+    timestamp: string;
+  }>;
+  announcements?: Array<{
+    id: number;
+    title: string;
+    content: string;
+    priority: string;
+    created_at?: string | null;
+  }>;
+  insights?: Array<{
+    severity: 'critical' | 'warning' | 'info' | 'positive' | string;
+    title: string;
+    detail: string;
+    link: string;
+  }>;
+  my_summary?: {
+    my_total_tasks: number;
+    my_completed_tasks: number;
+    my_overdue_tasks: number;
+    my_open_hours: number;
+    my_leave_remaining: number;
+    latest_payslip_month?: string | null;
+    latest_payslip_status?: string | null;
+    hr_pending_leaves: number;
+    hr_approved_leaves: number;
+    total_employees: number;
+  };
 }
 
 export interface AuditEvent {
@@ -73,6 +149,10 @@ export interface AuditEvent {
   resource_type?: string;
   resource_id?: string;
   details?: string;
+  status?: 'SUCCESS' | 'FAILURE' | string;
+  old_values?: any;
+  new_values?: any;
+  metadata?: any;
   timestamp: string;
 }
 
@@ -83,6 +163,8 @@ export interface DocumentItem {
   filename: string;
   file_size: number;
   category: string;
+  access_level?: 'all' | 'management' | 'hr_only' | 'admin_only' | string;
+  description?: string | null;
   chunk_count: number;
   created_at: string;
   uploaded_by?: number;
@@ -114,6 +196,7 @@ export interface KnowledgeSearchResult {
     title: string;
     filename: string;
     category: string;
+    access_level?: string;
     chunk_count: number;
     file_size: number;
     created_at: string;
@@ -148,6 +231,13 @@ export interface ChatMessage {
   citations?: Citation[];
   related_documents?: RelatedDocument[];
   has_evidence?: boolean;
+  tool_used?: string;
+  pending_confirmation?: {
+    action_type: string;
+    title: string;
+    description: string;
+    route: string;
+  } | null;
   timestamp: string;
 }
 
@@ -159,9 +249,10 @@ export interface TaskItem {
   assignee_id?: number | null;
   assignee_name?: string | null;
   assignee_role?: Role | null;
+  assignee_avatar_url?: string | null;
   title: string;
   description?: string | null;
-  status: 'Todo' | 'In Progress' | 'In Review' | 'Done' | string;
+  status: 'Todo' | 'In Progress' | 'Pending Approval' | 'In Review' | 'Done' | string;
   priority: 'Low' | 'Medium' | 'High' | 'Urgent' | string;
   estimated_hours: number;
   due_date?: string | null;
@@ -174,6 +265,144 @@ export interface DraftTask {
   priority: 'Low' | 'Medium' | 'High' | 'Urgent' | string;
   due_date: string | null;
   est_hours: number;
+}
+
+export interface MeetingRecordItem {
+  id: number;
+  org_id: number;
+  title: string;
+  meeting_date?: string | null;
+  participants: string[];
+  transcript: string;
+  summary: string;
+  key_points: string[];
+  decisions: string[];
+  tasks: DraftTask[];
+  minutes_markdown: string;
+  source_type: string;
+  source_filename?: string | null;
+  published_task_ids: number[];
+  creator_name: string;
+  created_at?: string | null;
+}
+
+export interface ProjectMilestoneItem {
+  id: number;
+  title: string;
+  due_date?: string | null;
+  completed: boolean;
+}
+
+export interface ProjectItem {
+  id: number;
+  org_id: number;
+  name: string;
+  description?: string | null;
+  status: 'Planning' | 'In Progress' | 'On Hold' | 'Completed' | string;
+  department: string;
+  owner_id?: number | null;
+  owner_name: string;
+  deadline?: string | null;
+  budget_hours: number;
+  progress: number;
+  health: 'On Track' | 'At Risk' | 'Critical' | string;
+  total_tasks: number;
+  completed_tasks: number;
+  overdue_tasks: number;
+  members: Array<{
+    id: number;
+    name: string;
+    role: string;
+    department: string;
+    avatar_url?: string | null;
+  }>;
+  milestones: ProjectMilestoneItem[];
+  created_at?: string | null;
+}
+
+export interface DepartmentItem {
+  id: number;
+  org_id: number;
+  name: string;
+  code: string;
+  description?: string | null;
+  head_user_id?: number | null;
+  head_name: string;
+  member_count: number;
+  project_count: number;
+  task_count: number;
+  completed_task_count: number;
+}
+
+export interface PayrollRecordItem {
+  id: number;
+  org_id: number;
+  user_id: number;
+  employee_name: string;
+  employee_email?: string | null;
+  employee_role?: string | null;
+  department: string;
+  designation: string;
+  pay_month: string;
+  basic_salary: number;
+  hra: number;
+  allowances: number;
+  bonus: number;
+  gross_salary: number;
+  tax_deduction: number;
+  pf_deduction: number;
+  other_deductions: number;
+  total_deductions: number;
+  net_salary: number;
+  currency: string;
+  status: 'Draft' | 'Processed' | 'Paid' | string;
+  is_demo: boolean;
+  notes?: string | null;
+  created_at?: string | null;
+}
+
+export interface NotificationItem {
+  id: number;
+  title: string;
+  message: string;
+  category: string;
+  link?: string | null;
+  is_read: boolean;
+  created_at?: string | null;
+}
+
+export interface DatasetAnalysis {
+  filename: string;
+  row_count: number;
+  column_count: number;
+  columns: string[];
+  column_profiles: Array<{
+    name: string;
+    type: 'numeric' | 'categorical' | 'date';
+    non_null_count: number;
+    missing_count: number;
+    unique_count: number;
+    stats: {
+      mean: number;
+      median: number;
+      min: number;
+      max: number;
+      sum: number;
+      std: number;
+    } | null;
+    top_values: Array<{ value: string; count: number }>;
+  }>;
+  correlations: Array<{ col_a: string; col_b: string; pearson_r: number }>;
+  charts: Array<{
+    id: string;
+    title: string;
+    type: 'bar' | 'line';
+    x_key: string;
+    y_key: string;
+    data: Array<Record<string, any>>;
+  }>;
+  insights: string[];
+  preview_rows: Array<Record<string, any>>;
 }
 
 export type EmailMessageType =
