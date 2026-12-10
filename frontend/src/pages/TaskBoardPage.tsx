@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useWorkspaceControls, isWithinTimeframe } from '../context/WorkspaceControlsContext';
 import { useWebSocket } from '../hooks/useWebSocket';
 import { useLayout } from '../components/ui/LayoutContext';
 import { TaskItem, TeamMember } from '../types';
@@ -58,6 +59,12 @@ const PRIORITY_TONE: Record<string, 'rose' | 'amber' | 'teal' | 'neutral'> = {
 export const TaskBoardPage: React.FC = () => {
   const { user, token } = useAuth();
   const { openCreateModal, pushToast } = useLayout();
+  const {
+    searchQuery: globalSearch,
+    setSearchQuery: setGlobalSearch,
+    timeframe,
+    registerExport,
+  } = useWorkspaceControls();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [tasks, setTasks] = useState<TaskItem[]>([]);
@@ -253,6 +260,7 @@ export const TaskBoardPage: React.FC = () => {
 
   const clearAllFilters = () => {
     setSearchQuery('');
+    setGlobalSearch('');
     setFilterAssignee('all');
     setFilterPriority('all');
     setFilterStatus('all');
@@ -264,7 +272,11 @@ export const TaskBoardPage: React.FC = () => {
   const now = new Date();
 
   const filteredTasks = useMemo(() => {
+    const activeSearch = (searchQuery || globalSearch).trim();
     const list = tasks.filter((task) => {
+      if (!isWithinTimeframe(task.due_date || task.created_at, timeframe)) {
+        return false;
+      }
       if (filterAssignee !== 'all') {
         if (filterAssignee === 'unassigned') {
           if (task.assignee_name && task.assignee_name !== 'Unassigned') return false;
@@ -285,8 +297,8 @@ export const TaskBoardPage: React.FC = () => {
         const isOv = task.status !== 'Done' && task.due_date && new Date(task.due_date) < now;
         if (!isOv) return false;
       }
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
+      if (activeSearch) {
+        const q = activeSearch.toLowerCase();
         const matchId = String(task.id) === q;
         const matchTitle = task.title.toLowerCase().includes(q);
         const matchAssignee = (task.assignee_name || '').toLowerCase().includes(q);
@@ -309,7 +321,24 @@ export const TaskBoardPage: React.FC = () => {
       sorted.sort((a, b) => (b.estimated_hours || 0) - (a.estimated_hours || 0));
     }
     return sorted;
-  }, [tasks, filterAssignee, filterPriority, filterStatus, filterOverdue, filterProjectId, searchQuery, sortBy]);
+  }, [tasks, filterAssignee, filterPriority, filterStatus, filterOverdue, filterProjectId, searchQuery, globalSearch, timeframe, sortBy]);
+
+  useEffect(() => {
+    registerExport(() => ({
+      filename: `smartcorp_tasks_${timeframe.toLowerCase()}.csv`,
+      rows: filteredTasks.map((t) => ({
+        id: t.id,
+        title: t.title,
+        status: t.status,
+        priority: t.priority,
+        assignee: t.assignee_name || 'Unassigned',
+        project: t.project_name || '',
+        estimated_hours: t.estimated_hours ?? 0,
+        due_date: t.due_date || '',
+        created_at: t.created_at || '',
+      })),
+    }));
+  }, [registerExport, filteredTasks, timeframe]);
 
   const uniqueAssignees = useMemo(() => {
     const s = new Set<string>();
@@ -321,6 +350,7 @@ export const TaskBoardPage: React.FC = () => {
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
+    globalSearch.trim() !== '' ||
     filterAssignee !== 'all' ||
     filterPriority !== 'all' ||
     filterStatus !== 'all' ||
@@ -328,7 +358,7 @@ export const TaskBoardPage: React.FC = () => {
     filterProjectId !== 'all';
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden bg-canvas text-text-primary">
+    <div className="flex-1 flex flex-col h-full overflow-hidden bg-[#FAF9F6] dark:bg-[#09090B] text-text-primary">
       <PageHeader
         title="Live Task Board"
         subtitle="Kanban & list views with comments, activity history, and real-time tenant sync"
@@ -375,7 +405,7 @@ export const TaskBoardPage: React.FC = () => {
       />
 
       {/* Filter & Sort Toolbar */}
-      <div className="px-4 sm:px-6 py-2.5 border-b border-border flex flex-wrap items-center justify-between gap-2 shrink-0 bg-surface">
+      <div className="px-4 sm:px-6 py-2.5 border-b border-[#E6E4DD] dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-white dark:bg-[#111318]">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
             <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted" />
@@ -478,21 +508,21 @@ export const TaskBoardPage: React.FC = () => {
               });
 
               return (
-                <div key={col.id} className="flex flex-col rounded-xl bg-surface border border-border overflow-hidden">
-                  <div className="p-3.5 border-b border-border bg-subtle/60 flex items-center justify-between">
+                <div key={col.id} className="flex flex-col rounded-xl bg-white dark:bg-[#111318] border border-[#E6E4DD] dark:border-zinc-800 overflow-hidden shadow-[0_1px_2px_rgba(17,19,24,0.03)]">
+                  <div className="p-3.5 border-b border-[#E6E4DD] dark:border-zinc-800 bg-subtle/60 flex items-center justify-between">
                     <div className="flex items-center space-x-2">
                       <span className={`w-2 h-2 rounded-full ${col.dot}`} />
                       <span className="text-xs font-semibold text-text-primary">{col.title}</span>
                       <Badge tone="neutral">{colTasks.length}</Badge>
                     </div>
-                    <span className="text-[10px] font-mono text-text-muted">
+                    <span className="text-[10px] font-mono text-text-muted tabular-nums">
                       {colTasks.reduce((s, t) => s + (t.estimated_hours || 0), 0)}h
                     </span>
                   </div>
 
                   <div className="p-3 space-y-3 flex-1">
                     {colTasks.length === 0 ? (
-                      <div className="py-10 text-center text-xs text-text-muted border border-dashed border-border rounded-lg">
+                      <div className="py-10 text-center text-xs text-text-muted border border-dashed border-[#E6E4DD] dark:border-zinc-800 rounded-lg">
                         No tasks in {col.title}
                       </div>
                     ) : (
@@ -503,10 +533,10 @@ export const TaskBoardPage: React.FC = () => {
                           <div
                             key={task.id}
                             onClick={() => openTaskDetails(task)}
-                            className={`p-3.5 rounded-xl bg-canvas border transition-colors cursor-pointer space-y-2.5 ${
+                            className={`p-3.5 rounded-xl bg-[#FAF9F6] dark:bg-[#09090B] border transition-colors cursor-pointer space-y-2.5 ${
                               isOverdue
                                 ? 'border-rose-500/40 hover:border-rose-500'
-                                : 'border-border hover:border-teal-600/40'
+                                : 'border-[#E6E4DD] dark:border-zinc-800 hover:border-teal-600/40'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2">

@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { ShieldCheck, Search, RotateCw, Eye, Filter } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useWorkspaceControls, isWithinTimeframe } from '../context/WorkspaceControlsContext';
 import { useWebSocket } from '../hooks/useWebSocket';
 import { API_BASE_URL } from '../config';
 import { AuditEvent, TeamMember } from '../types';
@@ -17,6 +18,7 @@ import {
 
 export const AuditTrailPage: React.FC = () => {
   const { user, token } = useAuth();
+  const { searchQuery: globalSearch, timeframe, registerExport } = useWorkspaceControls();
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [team, setTeam] = useState<TeamMember[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -82,8 +84,40 @@ export const AuditTrailPage: React.FC = () => {
     return ['All', ...Array.from(s).sort()];
   }, [events]);
 
+  const filteredEvents = useMemo(() => {
+    const q = globalSearch.trim().toLowerCase();
+    return events.filter((ev) => {
+      if (!isWithinTimeframe(ev.timestamp, timeframe)) return false;
+      if (!q) return true;
+      return (
+        (ev.user_name || '').toLowerCase().includes(q) ||
+        (ev.action || '').toLowerCase().includes(q) ||
+        (ev.resource_type || '').toLowerCase().includes(q) ||
+        (ev.resource_id || '').toLowerCase().includes(q) ||
+        (ev.details || '').toLowerCase().includes(q) ||
+        (ev.status || '').toLowerCase().includes(q)
+      );
+    });
+  }, [events, globalSearch, timeframe]);
+
+  useEffect(() => {
+    registerExport(() => ({
+      filename: `smartcorp_audit_trail_${timeframe.toLowerCase()}.csv`,
+      rows: filteredEvents.map((ev) => ({
+        id: ev.id,
+        timestamp: ev.timestamp,
+        actor: ev.user_name || 'System',
+        action: ev.action,
+        entity_type: ev.resource_type || '',
+        entity_id: ev.resource_id || '',
+        status: ev.status || 'SUCCESS',
+        details: ev.details || '',
+      })),
+    }));
+  }, [registerExport, filteredEvents, timeframe]);
+
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-canvas">
+    <div className="flex-1 flex flex-col overflow-hidden bg-[#FAF9F6] dark:bg-[#09090B]">
       <PageHeader
         title="Tenant Audit Trail"
         subtitle="Immutable compliance log of authentication, permissions, tasks, leaves, payroll, and admin actions"
@@ -98,7 +132,7 @@ export const AuditTrailPage: React.FC = () => {
       />
 
       {/* Filter Bar */}
-      <div className="px-5 sm:px-6 py-3 border-b border-border bg-surface flex flex-wrap items-center gap-2.5 text-xs">
+      <div className="px-5 sm:px-6 py-3 border-b border-[#E6E4DD] dark:border-zinc-800 bg-white dark:bg-[#111318] flex flex-wrap items-center gap-2.5 text-xs">
         <div className="relative">
           <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
           <input
@@ -164,17 +198,17 @@ export const AuditTrailPage: React.FC = () => {
 
         {isLoading && events.length === 0 ? (
           <LoadingState label="Loading immutable audit records..." />
-        ) : events.length === 0 ? (
+        ) : filteredEvents.length === 0 ? (
           <EmptyState
             icon={ShieldCheck}
             title="No Audit Events Match Filters"
-            description="Try clearing date or action filters to inspect recorded tenant activity."
+            description="Try clearing search, timeframe, or action filters to inspect recorded tenant activity."
           />
         ) : (
           <Card className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-border bg-subtle/60 text-[10px] font-mono uppercase text-text-muted">
+                <tr className="border-b border-[#E6E4DD] dark:border-zinc-800 bg-subtle/60 text-[10px] font-mono uppercase text-text-muted">
                   <th className="py-3 px-4">Timestamp</th>
                   <th className="py-3 px-4">Actor</th>
                   <th className="py-3 px-4">Action</th>
@@ -184,14 +218,14 @@ export const AuditTrailPage: React.FC = () => {
                   <th className="py-3 px-4 text-right">Inspect</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
-                {events.map((ev) => (
+              <tbody className="divide-y divide-[#E6E4DD] dark:divide-zinc-800">
+                {filteredEvents.map((ev) => (
                   <tr
                     key={ev.id}
                     onClick={() => setSelectedEvent(ev)}
                     className="hover:bg-subtle/40 cursor-pointer"
                   >
-                    <td className="py-3 px-4 font-mono text-[11px] text-text-muted whitespace-nowrap">
+                    <td className="py-3 px-4 font-mono text-[11px] text-text-muted whitespace-nowrap tabular-nums">
                       {new Date(ev.timestamp).toLocaleString()}
                     </td>
                     <td className="py-3 px-4 font-medium text-text-primary whitespace-nowrap">

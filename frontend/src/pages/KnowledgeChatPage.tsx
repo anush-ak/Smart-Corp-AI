@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useWorkspaceControls, isWithinTimeframe } from '../context/WorkspaceControlsContext';
 import { CitationPopover } from '../components/CitationPopover';
 import {
   DocumentItem,
@@ -63,6 +64,7 @@ const PROMPT_CHIPS: PromptChip[] = [
 
 export const KnowledgeChatPage: React.FC = () => {
   const { user, token } = useAuth();
+  const { searchQuery: globalSearch, timeframe, registerExport } = useWorkspaceControls();
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [isLoadingDocs, setIsLoadingDocs] = useState<boolean>(true);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -365,17 +367,39 @@ export const KnowledgeChatPage: React.FC = () => {
     return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
   };
 
-  const filteredDocs = docSearch.trim()
-    ? documents.filter(
-        (d) =>
-          d.title.toLowerCase().includes(docSearch.toLowerCase()) ||
-          d.filename.toLowerCase().includes(docSearch.toLowerCase()) ||
-          d.category.toLowerCase().includes(docSearch.toLowerCase())
-      )
-    : documents;
+  const activeDocSearch = (docSearch || globalSearch).trim();
+
+  const filteredDocs = documents.filter((d) => {
+    if (!isWithinTimeframe(d.created_at, timeframe)) return false;
+    if (!activeDocSearch) return true;
+    const q = activeDocSearch.toLowerCase();
+    return (
+      d.title.toLowerCase().includes(q) ||
+      d.filename.toLowerCase().includes(q) ||
+      d.category.toLowerCase().includes(q) ||
+      (d.description || '').toLowerCase().includes(q)
+    );
+  });
+
+  useEffect(() => {
+    registerExport(() => ({
+      filename: `smartcorp_knowledge_documents_${timeframe.toLowerCase()}.csv`,
+      rows: filteredDocs.map((d) => ({
+        id: d.id,
+        title: d.title,
+        filename: d.filename,
+        category: d.category,
+        access_level: d.access_level || 'all',
+        chunk_count: d.chunk_count,
+        file_size: d.file_size,
+        uploader: d.uploader_name || '',
+        created_at: d.created_at,
+      })),
+    }));
+  }, [registerExport, filteredDocs, timeframe]);
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden bg-canvas text-text-primary transition-colors">
+    <div className="flex-1 flex flex-col h-full overflow-hidden bg-[#FAF9F6] dark:bg-[#09090B] text-text-primary transition-colors">
       <PageHeader
         title="Company Brain"
         subtitle="Organizational knowledge assistant grounded in tenant-isolated company documents"
@@ -397,7 +421,7 @@ export const KnowledgeChatPage: React.FC = () => {
       {/* Main 2-Column Content */}
       <div className="flex-1 flex overflow-hidden">
         {/* Left Column: Knowledge Library & Search */}
-        <aside className="hidden md:flex w-80 border-r border-border bg-surface flex-col shrink-0">
+        <aside className="hidden md:flex w-80 border-r border-[#E6E4DD] dark:border-zinc-800 bg-white dark:bg-[#111318] flex-col shrink-0">
           <div className="p-4 border-b border-border space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center space-x-2">
@@ -532,11 +556,11 @@ export const KnowledgeChatPage: React.FC = () => {
         </aside>
 
         {/* Right Column: Conversational Company Brain */}
-        <main className="flex-1 flex flex-col overflow-hidden bg-canvas">
+        <main className="flex-1 flex flex-col overflow-hidden bg-[#FAF9F6] dark:bg-[#09090B]">
           <div className="flex-1 overflow-y-auto p-4 sm:p-6">
             <div className="max-w-3xl mx-auto w-full space-y-6">
               {messages.length === 0 ? (
-                <div className="py-10 px-6 sm:px-8 rounded-xl bg-surface border border-border text-center space-y-5 my-auto">
+                <div className="py-10 px-6 sm:px-8 rounded-xl bg-white dark:bg-[#111318] border border-[#E6E4DD] dark:border-zinc-800 text-center space-y-5 my-auto shadow-[0_1px_2px_rgba(17,19,24,0.03)]">
                   <div className="w-12 h-12 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-indigo-500 flex items-center justify-center mx-auto">
                     <BrainCircuit size={22} strokeWidth={1.75} />
                   </div>
@@ -588,8 +612,8 @@ export const KnowledgeChatPage: React.FC = () => {
                     <div
                       className={`rounded-xl p-4 sm:p-5 text-xs leading-relaxed max-w-2xl border ${
                         msg.role === 'user'
-                          ? 'bg-elevated border-border text-text-primary'
-                          : 'bg-surface border-border text-text-primary'
+                          ? 'bg-elevated border-[#E6E4DD] dark:border-zinc-800 text-text-primary'
+                          : 'bg-white dark:bg-[#111318] border-[#E6E4DD] dark:border-zinc-800 text-text-primary'
                       }`}
                     >
                       {msg.role === 'user' ? (

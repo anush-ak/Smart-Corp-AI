@@ -182,22 +182,20 @@ export const Sidebar: React.FC = () => {
       <aside
         className={`${
           collapsed ? 'w-[72px]' : 'w-[240px]'
-        } h-full flex flex-col bg-sidebar text-slate-200 border-r border-sidebar-border select-none shrink-0 transition-all duration-200`}
+        } h-full flex flex-col bg-[#111318] text-zinc-300 border-r border-white/10 select-none shrink-0 transition-all duration-200`}
       >
         {/* Brand Header */}
-        <div className="h-14 px-3.5 border-b border-sidebar-border flex items-center justify-between shrink-0">
+        <div className="h-14 px-3.5 border-b border-white/10 flex items-center justify-between shrink-0">
           <div className="flex items-center space-x-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-teal-600 text-white flex items-center justify-center font-semibold text-xs tracking-tight shrink-0 shadow-xs">
+            <div className="w-8 h-8 rounded-lg bg-teal-600 text-white flex items-center justify-center font-semibold text-xs tracking-tight shrink-0">
               SC
             </div>
             {!collapsed && (
               <div className="min-w-0">
-                <div className="flex items-center space-x-1.5">
-                  <span className="font-semibold text-sm text-white tracking-tight truncate">
-                    Smart Corp AI
-                  </span>
-                </div>
-                <div className="flex items-center space-x-1 text-[11px] text-slate-400 truncate">
+                <span className="font-semibold text-sm text-white tracking-tight truncate block">
+                  Smart Corp AI
+                </span>
+                <div className="flex items-center space-x-1 text-[11px] text-zinc-400 truncate">
                   <Building2 size={10} className="shrink-0 text-teal-400" strokeWidth={1.75} />
                   <span className="truncate">{user.org_name}</span>
                 </div>
@@ -209,7 +207,7 @@ export const Sidebar: React.FC = () => {
             <button
               type="button"
               onClick={closeMobileSidebar}
-              className="lg:hidden p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-sidebar-hover cursor-pointer"
+              className="lg:hidden p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
               aria-label="Close navigation menu"
             >
               <X size={16} strokeWidth={1.75} />
@@ -228,11 +226,11 @@ export const Sidebar: React.FC = () => {
             return (
               <div key={section.title} className="space-y-1">
                 {!collapsed ? (
-                  <div className="px-2.5 pb-1 text-[10px] font-mono font-semibold uppercase tracking-wider text-slate-500">
+                  <div className="px-2.5 pb-1 text-[10px] font-mono font-semibold uppercase tracking-wider text-zinc-500">
                     {section.title}
                   </div>
                 ) : (
-                  <div className="mx-2 my-1.5 border-t border-sidebar-border" />
+                  <div className="mx-2 my-1.5 border-t border-white/10" />
                 )}
 
                 {visibleItems.map((item) => {
@@ -249,8 +247,8 @@ export const Sidebar: React.FC = () => {
                           collapsed ? 'justify-center px-2 py-2.5' : 'space-x-2.5 px-2.5 py-2'
                         } rounded-lg text-xs font-medium transition-colors ${
                           isActive
-                            ? 'bg-teal-600/15 text-white border border-teal-500/30'
-                            : 'text-slate-400 hover:text-slate-100 hover:bg-sidebar-hover border border-transparent'
+                            ? 'bg-white/10 text-white'
+                            : 'text-zinc-300 hover:text-white hover:bg-white/[0.06]'
                         }`
                       }
                     >
@@ -264,8 +262,8 @@ export const Sidebar: React.FC = () => {
                             strokeWidth={1.75}
                             className={
                               isActive
-                                ? 'text-teal-400 shrink-0'
-                                : 'text-slate-400 group-hover:text-slate-100 shrink-0 transition-colors'
+                                ? 'text-white shrink-0'
+                                : 'text-zinc-400 group-hover:text-white shrink-0 transition-colors'
                             }
                           />
                           {!collapsed && <span className="truncate">{item.name}</span>}
@@ -279,8 +277,8 @@ export const Sidebar: React.FC = () => {
           })}
         </nav>
 
-        {/* Compact Workspace Tenant Footer (No standalone Sign Out button — Sign Out is in TopNav profile dropdown) */}
-        <div className="p-3 border-t border-sidebar-border shrink-0">
+        {/* Clean Bottom User / Tenant Controls */}
+        <div className="p-3 border-t border-white/10 shrink-0">
           {collapsed ? (
             <div
               title={`${user.name} (${user.role}) — ${user.org_name}`}
@@ -289,16 +287,16 @@ export const Sidebar: React.FC = () => {
               <span className="w-2 h-2 rounded-full bg-emerald-400" />
             </div>
           ) : (
-            <div className="px-2.5 py-2 rounded-lg bg-slate-900/80 border border-sidebar-border flex items-center justify-between text-[11px]">
+            <div className="px-2.5 py-2 rounded-lg bg-white/[0.04] border border-white/10 flex items-center justify-between text-[11px]">
               <div className="min-w-0">
-                <div className="font-medium text-slate-200 truncate">{user.name}</div>
-                <div className="text-[10px] font-mono text-slate-400 truncate">
-                  {user.role} • {user.department || 'Operations'}
+                <div className="font-medium text-white truncate">{user.name}</div>
+                <div className="text-[10px] font-mono text-zinc-400 truncate">
+                  {user.role} • {user.org_name}
                 </div>
               </div>
               <span
                 className="w-2 h-2 rounded-full bg-emerald-400 shrink-0"
-                title="Authenticated Session Active"
+                title="Active Tenant Session"
               />
             </div>
           )}
@@ -313,7 +311,7 @@ export const Sidebar: React.FC = () => {
 
       {mobileSidebarOpen && (
         <div
-          className="fixed inset-0 z-50 lg:hidden flex bg-slate-950/60 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 lg:hidden flex bg-black/60 backdrop-blur-[1px]"
           onClick={(e) => {
             if (e.target === e.currentTarget) closeMobileSidebar();
           }}

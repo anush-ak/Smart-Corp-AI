@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { Wallet, Download, Plus, Edit3, ShieldAlert, Info } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useWorkspaceControls } from '../context/WorkspaceControlsContext';
 import { useLayout } from '../components/ui/LayoutContext';
 import { API_BASE_URL } from '../config';
 import {
@@ -17,6 +18,7 @@ import { PayrollRecordItem, TeamMember } from '../types';
 
 export const PayrollPage: React.FC = () => {
   const { user, token } = useAuth();
+  const { searchQuery: globalSearch, registerExport } = useWorkspaceControls();
   const { pushToast } = useLayout();
   const canManagePayroll = user?.role === 'Admin' || user?.role === 'HR';
 
@@ -87,9 +89,38 @@ export const PayrollPage: React.FC = () => {
   }, [myPayslips]);
 
   const visibleMyPayslips = useMemo(() => {
-    if (selectedMonth === 'All') return myPayslips;
-    return myPayslips.filter((p) => p.pay_month === selectedMonth);
-  }, [myPayslips, selectedMonth]);
+    const q = globalSearch.trim().toLowerCase();
+    return myPayslips.filter((p) => {
+      if (selectedMonth !== 'All' && p.pay_month !== selectedMonth) return false;
+      if (!q) return true;
+      return (
+        p.pay_month.toLowerCase().includes(q) ||
+        p.employee_name.toLowerCase().includes(q) ||
+        p.status.toLowerCase().includes(q)
+      );
+    });
+  }, [myPayslips, selectedMonth, globalSearch]);
+
+  useEffect(() => {
+    registerExport(() => {
+      const list = tab === 'manage' && canManagePayroll ? orgPayslips : visibleMyPayslips;
+      return {
+        filename: tab === 'manage' ? 'smartcorp_org_payroll.csv' : 'smartcorp_my_payslips.csv',
+        rows: list.map((p) => ({
+          id: p.id,
+          employee_name: p.employee_name,
+          pay_month: p.pay_month,
+          basic_salary: p.basic_salary,
+          hra: p.hra,
+          allowances: p.allowances,
+          bonus: p.bonus,
+          gross_salary: p.gross_salary,
+          net_salary: p.net_salary,
+          status: p.status,
+        })),
+      };
+    });
+  }, [registerExport, tab, canManagePayroll, orgPayslips, visibleMyPayslips]);
 
   const downloadPdf = async (rec: PayrollRecordItem) => {
     if (!token) return;

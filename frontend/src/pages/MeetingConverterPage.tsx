@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useWorkspaceControls, isWithinTimeframe } from '../context/WorkspaceControlsContext';
 import { useLayout } from '../components/ui/LayoutContext';
 import { DraftTask, MeetingRecordItem, TeamMember } from '../types';
 import { API_BASE_URL } from '../config';
@@ -42,6 +43,7 @@ Key Discussion Points & Decisions:
 
 export const MeetingConverterPage: React.FC = () => {
   const { user, token } = useAuth();
+  const { searchQuery: globalSearch, timeframe, registerExport } = useWorkspaceControls();
   const { pushToast } = useLayout();
   const navigate = useNavigate();
 
@@ -258,10 +260,49 @@ export const MeetingConverterPage: React.FC = () => {
     setHistoryOpen(false);
   };
 
+  useEffect(() => {
+    registerExport(() => {
+      if (draftTasks.length > 0) {
+        return {
+          filename: `smartcorp_meeting_action_items_${timeframe.toLowerCase()}.csv`,
+          rows: draftTasks.map((t, idx) => ({
+            item_no: idx + 1,
+            meeting_title: title || 'Meeting Notes',
+            meeting_date: meetingDate,
+            title: t.title,
+            assignee: t.assignee,
+            priority: t.priority,
+            est_hours: t.est_hours,
+            due_date: t.due_date || '',
+          })),
+        };
+      }
+      return {
+        filename: `smartcorp_meetings_${timeframe.toLowerCase()}.csv`,
+        rows: savedMeetings
+          .filter((m) => isWithinTimeframe(m.meeting_date || m.created_at, timeframe))
+          .map((m) => ({
+            id: m.id,
+            title: m.title,
+            meeting_date: m.meeting_date,
+            summary: m.summary,
+            action_items_count: m.tasks?.length || 0,
+          })),
+      };
+    });
+  }, [registerExport, draftTasks, savedMeetings, title, meetingDate, timeframe]);
+
   const uncertainCount = draftTasks.filter((t) => t.assignee === 'Unassigned' || !t.due_date).length;
 
+  const visibleSavedMeetings = savedMeetings.filter((m) => {
+    if (!isWithinTimeframe(m.meeting_date || m.created_at, timeframe)) return false;
+    const q = (historySearch || globalSearch).trim().toLowerCase();
+    if (!q) return true;
+    return m.title.toLowerCase().includes(q) || (m.summary || '').toLowerCase().includes(q);
+  });
+
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-canvas">
+    <div className="flex-1 flex flex-col overflow-hidden bg-[#FAF9F6] dark:bg-[#09090B]">
       <PageHeader
         title="Meeting Intelligence"
         subtitle="Transcribe audio or analyze meeting notes into summaries, decisions, minutes, and confirmed tasks"
@@ -286,9 +327,9 @@ export const MeetingConverterPage: React.FC = () => {
         }
       />
 
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-border overflow-hidden">
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-[#E6E4DD] dark:divide-zinc-800 overflow-hidden">
         {/* Left: Transcript / Audio Input */}
-        <div className="flex flex-col h-full overflow-hidden bg-surface p-5 space-y-3">
+        <div className="flex flex-col h-full overflow-hidden bg-white dark:bg-[#111318] p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center space-x-2">
               <FileText size={15} className="text-teal-600" />
@@ -352,7 +393,7 @@ export const MeetingConverterPage: React.FC = () => {
         </div>
 
         {/* Right: Structured Summary, Decisions, Minutes & Action Items */}
-        <div className="flex flex-col h-full overflow-y-auto bg-canvas p-5 space-y-4">
+        <div className="flex flex-col h-full overflow-y-auto bg-[#FAF9F6] dark:bg-[#09090B] p-5 space-y-4">
           {summary && (
             <Card className="p-4 space-y-3 text-xs">
               <div className="flex items-center justify-between">
@@ -427,12 +468,16 @@ export const MeetingConverterPage: React.FC = () => {
           )}
 
           {draftTasks.length === 0 ? (
-            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center rounded-xl border border-dashed border-border bg-surface/60 text-xs text-text-muted">
+            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center rounded-xl border border-dashed border-[#E6E4DD] dark:border-zinc-800 bg-white/60 dark:bg-[#111318]/60 text-xs text-text-muted">
               Run analysis on meeting notes or upload an audio file to extract structured minutes and confirmable tasks.
             </div>
           ) : (
             <div className="space-y-2.5">
               {draftTasks.map((t, idx) => {
+                const q = globalSearch.trim().toLowerCase();
+                if (q && !t.title.toLowerCase().includes(q) && !(t.assignee || '').toLowerCase().includes(q)) {
+                  return null;
+                }
                 const uncertain = t.assignee === 'Unassigned' || !t.due_date;
                 return (
                   <Card
@@ -561,17 +606,17 @@ export const MeetingConverterPage: React.FC = () => {
           </div>
 
           <div className="space-y-2.5 max-h-80 overflow-y-auto">
-            {savedMeetings.length === 0 ? (
+            {visibleSavedMeetings.length === 0 ? (
               <div className="py-8 text-center text-text-muted">No saved meeting records found.</div>
             ) : (
-              savedMeetings.map((m) => (
+              visibleSavedMeetings.map((m) => (
                 <Card key={m.id} onClick={() => loadSavedMeeting(m)} className="p-3.5 space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-text-primary">{m.title}</span>
-                    <span className="text-[10px] font-mono text-text-muted">{m.meeting_date}</span>
+                    <span className="text-[10px] font-mono text-text-muted tabular-nums">{m.meeting_date}</span>
                   </div>
                   <p className="text-[11px] text-text-muted line-clamp-2">{m.summary}</p>
-                  <div className="text-[10px] font-mono text-teal-600">{m.tasks?.length || 0} action items</div>
+                  <div className="text-[10px] font-mono text-teal-600 tabular-nums">{m.tasks?.length || 0} action items</div>
                 </Card>
               ))
             )}

@@ -3,15 +3,16 @@ import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom
 import { Loader2 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
+import { WorkspaceControlsProvider } from './context/WorkspaceControlsContext';
 import { LayoutProvider } from './components/ui/LayoutContext';
 import { Sidebar } from './components/Sidebar';
 import { TopNav } from './components/TopNav';
+import { GlobalControlsBar } from './components/GlobalControlsBar';
 import { AdminCreateModal } from './components/AdminCreateModal';
 import { ToastViewport } from './components/ui/Primitives';
 import { LoginPage } from './pages/LoginPage';
 import { Role } from './types';
 
-// Lazy-loaded feature modules for fast initial load & clean code splitting
 const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
 const MyWorkspacePage = lazy(() => import('./pages/MyWorkspacePage').then((m) => ({ default: m.MyWorkspacePage })));
 const ProjectsPage = lazy(() => import('./pages/ProjectsPage').then((m) => ({ default: m.ProjectsPage })));
@@ -33,7 +34,7 @@ const UserManagementPage = lazy(() => import('./pages/UserManagementPage').then(
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 
 const RouteFallback: React.FC = () => (
-  <div className="flex-1 flex flex-col items-center justify-center bg-canvas space-y-2.5">
+  <div className="flex-1 flex flex-col items-center justify-center bg-[#FAF9F6] dark:bg-[#09090B] space-y-2.5">
     <Loader2 size={20} className="animate-spin text-teal-600" strokeWidth={1.75} />
     <span className="text-xs font-mono text-text-muted">Loading module...</span>
   </div>
@@ -44,7 +45,7 @@ const ProtectedLayout: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="h-screen w-screen bg-canvas flex flex-col items-center justify-center space-y-3">
+      <div className="h-screen w-screen bg-[#FAF9F6] dark:bg-[#09090B] flex flex-col items-center justify-center space-y-3">
         <Loader2 size={24} className="animate-spin text-teal-600" strokeWidth={1.75} />
         <span className="text-xs text-text-muted font-mono">Loading workspace...</span>
       </div>
@@ -57,19 +58,22 @@ const ProtectedLayout: React.FC = () => {
 
   return (
     <LayoutProvider>
-      <div className="flex h-screen w-screen overflow-hidden bg-canvas text-text-primary">
-        <Sidebar />
-        <div className="flex-1 flex flex-col overflow-hidden min-w-0">
-          <TopNav />
-          <div className="flex-1 flex flex-col overflow-hidden min-w-0">
-            <Suspense fallback={<RouteFallback />}>
-              <Outlet />
-            </Suspense>
+      <WorkspaceControlsProvider>
+        <div className="flex h-screen w-screen overflow-hidden bg-[#FAF9F6] dark:bg-[#09090B] text-text-primary">
+          <Sidebar />
+          <div className="flex-1 flex flex-col overflow-hidden min-w-0 bg-[#FAF9F6] dark:bg-[#09090B]">
+            <TopNav />
+            <GlobalControlsBar />
+            <div className="flex-1 flex flex-col overflow-hidden min-w-0">
+              <Suspense fallback={<RouteFallback />}>
+                <Outlet />
+              </Suspense>
+            </div>
           </div>
+          <AdminCreateModal />
+          <ToastViewport />
         </div>
-        <AdminCreateModal />
-        <ToastViewport />
-      </div>
+      </WorkspaceControlsProvider>
     </LayoutProvider>
   );
 };
@@ -96,6 +100,7 @@ export const App: React.FC = () => {
             <Route element={<ProtectedLayout />}>
               {/* Workspace */}
               <Route path="/" element={<DashboardPage />} />
+              <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/workspace" element={<MyWorkspacePage />} />
               <Route path="/projects" element={<ProjectsPage />} />
               <Route path="/tasks" element={<TaskBoardPage />} />

@@ -113,14 +113,9 @@ export const TopNav: React.FC = () => {
     },
   });
 
-  // Keyboard shortcut Ctrl/Cmd + K for Global Search
+  // Escape closes open popovers (GlobalControlsBar owns Ctrl+K and / quick search focus)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-        setSearchOpen(true);
-      }
       if (e.key === 'Escape') {
         setSearchOpen(false);
         setNotifOpen(false);
@@ -209,7 +204,7 @@ export const TopNav: React.FC = () => {
 
   return (
     <>
-      <header className="h-14 px-4 sm:px-6 bg-surface border-b border-border flex items-center justify-between gap-3 shrink-0 z-30">
+      <header className="h-14 px-4 sm:px-6 bg-white dark:bg-[#111318] border-b border-[#E6E4DD] dark:border-zinc-800 flex items-center justify-between gap-3 shrink-0 z-30">
         {/* Left: Sidebar Toggle & Breadcrumbs */}
         <div className="flex items-center space-x-3 min-w-0">
           <button

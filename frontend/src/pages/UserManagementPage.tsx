@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { UserCog, Plus, Search, Edit3, Shield } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useWorkspaceControls } from '../context/WorkspaceControlsContext';
 import { useLayout } from '../components/ui/LayoutContext';
 import { API_BASE_URL } from '../config';
 import {
@@ -24,6 +25,7 @@ const ROLE_TONE: Record<string, 'teal' | 'sky' | 'amber' | 'emerald'> = {
 
 export const UserManagementPage: React.FC = () => {
   const { user, token } = useAuth();
+  const { searchQuery: globalSearch, registerExport } = useWorkspaceControls();
   const { openCreateModal, pushToast } = useLayout();
 
   const [users, setUsers] = useState<User[]>([]);
@@ -118,16 +120,31 @@ export const UserManagementPage: React.FC = () => {
   };
 
   const filtered = useMemo(() => {
-    if (!search.trim()) return users;
-    const q = search.toLowerCase();
+    const activeSearch = (search || globalSearch).trim().toLowerCase();
+    if (!activeSearch) return users;
     return users.filter(
       (u) =>
-        u.name.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
-        u.role.toLowerCase().includes(q) ||
-        (u.department || '').toLowerCase().includes(q)
+        u.name.toLowerCase().includes(activeSearch) ||
+        u.email.toLowerCase().includes(activeSearch) ||
+        u.role.toLowerCase().includes(activeSearch) ||
+        (u.department || '').toLowerCase().includes(activeSearch)
     );
-  }, [users, search]);
+  }, [users, search, globalSearch]);
+
+  useEffect(() => {
+    registerExport(() => ({
+      filename: 'smartcorp_users.csv',
+      rows: filtered.map((u) => ({
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        role: u.role,
+        department: u.department || '',
+        designation: u.designation || '',
+        active: u.is_active !== false ? 'Active' : 'Inactive',
+      })),
+    }));
+  }, [registerExport, filtered]);
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-canvas">

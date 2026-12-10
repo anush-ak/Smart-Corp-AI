@@ -40,8 +40,9 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useWebSocket } from '../hooks/useWebSocket';
 import { useLayout } from '../components/ui/LayoutContext';
+import { useWorkspaceControls, isWithinTimeframe } from '../context/WorkspaceControlsContext';
 import { Card, Badge, Button, ErrorBanner, SkeletonBlock, Avatar } from '../components/ui/Primitives';
-import { DashboardSummary, TeamWorkloadMember } from '../types';
+import { DashboardSummary, TaskItem, TeamWorkloadMember } from '../types';
 import { API_BASE_URL } from '../config';
 
 const STATUS_COLORS: Record<string, string> = {
@@ -61,10 +62,12 @@ export const DashboardPage: React.FC = () => {
   const { user, token } = useAuth();
   const { theme } = useTheme();
   const { openCreateModal } = useLayout();
+  const { searchQuery, timeframe, registerExport } = useWorkspaceControls();
   const navigate = useNavigate();
   const isDark = theme === 'dark';
 
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [tasksList, setTasksList] = useState<TaskItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -83,17 +86,22 @@ export const DashboardPage: React.FC = () => {
     setError(null);
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/dashboard/summary`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-      });
+      const headers = {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      };
+      const [response, tasksResp] = await Promise.all([
+        fetch(`${API_BASE_URL}/api/dashboard/summary`, { headers }),
+        fetch(`${API_BASE_URL}/api/tasks`, { headers }),
+      ]);
       if (!response.ok) {
         throw new Error(`Failed to fetch dashboard summary (${response.status})`);
       }
       const data: DashboardSummary = await response.json();
       setSummary(data);
+      if (tasksResp.ok) {
+        setTasksList(await tasksResp.json());
+      }
 
       if (data.team_workload && data.team_workload.length >= 2) {
         setEmployeeAId((prev) => (prev !== null ? prev : data.team_workload[0].user_id));
@@ -128,7 +136,190 @@ export const DashboardPage: React.FC = () => {
     },
   });
 
-  const teamWorkload = summary?.team_workload || [];
+  // Filter tasks deterministically by active Timeframe + Quick Search
+  const qLower = searchQuery.trim().toLowerCase();
+
+  const timeframeTasks = useMemo(() => {
+    const scopedByRole =
+      user?.role === 'Employee'
+        ? tasksList.filter((t) => t.assignee_id === user.id)
+        : tasksList;
+    return scopedByRole.filter((t) => {
+      const matchesTime =
+        timeframe === '30D' || timeframe === 'Quarter'
+          ? isWithinTimeframe(t.due_date || t.created_at, timeframe)
+          : isWithinTimeframe(t.due_date || t.created_at, timeframe);
+      if (!matchesTime) return false;
+      if (qLower) {
+        const hit =
+          t.title.toLowerCase().includes(qLower) ||
+          (t.assignee_name || '').toLowerCase().includes(qLower) ||
+          (t.project_name || '').toLowerCase().includes(qLower);
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [tasksList, user, timeframe, qLower]);
+
+  const useComputedTasks = tasksList.length > 0;
+
+  const computedKpis = useMemo(() => {
+    if (!useComputedTasks) {
+      return {
+        total: typeof summary?.total_tasks === 'number' ? summary.total_tasks : 0,
+        completed: summary?.completed_tasks ?? 0,
+        overdue: summary?.overdue_tasks ?? 0,
+        activeProjects: summary?.active_projects ?? 0,
+      };
+    }
+    const now = new Date();
+    const total = timeframeTasks.length;
+    const completed = timeframeTasks.filter((t) => t.status === 'Done').length;
+    const overdue = timeframeTasks.filter(
+      (t) => t.status !== 'Done' && t.due_date && new Date(t.due_date) < now
+    ).length;
+    return {
+      total,
+      completed,
+      overdue,
+      activeProjects: summary?.active_projects ?? 0,
+    };
+  }, [useComputedTasks, timeframeTasks, summary]);
+
+  const computedStatusBreakdown = useMemo(() => {
+    if (!useComputedTasks) return summary?.task_status_breakdown || [];
+    const counts: Record<string, number> = {
+      Todo: 0,
+      'In Progress': 0,
+      'Pending Approval': 0,
+      Done: 0,
+    };
+    timeframeTasks.forEach((t) => {
+      const st = t.status === 'In Review' ? 'Pending Approval' : t.status;
+      counts[st] = (counts[st] || 0) + 1;
+    });
+    return ['Todo', 'In Progress', 'Pending Approval', 'Done'].map((st) => ({
+      status: st,
+      count: counts[st] || 0,
+    }));
+  }, [useComputedTasks, timeframeTasks, summary]);
+
+  const teamWorkload = useMemo(() => {
+    const base = summary?.team_workload || [];
+    const scaled =
+      useComputedTasks && (timeframe !== '30D' || qLower)
+        ? base.map((member) => {
+            const hrs = timeframeTasks
+              .filter((t) => t.assignee_id === member.user_id && t.status !== 'Done')
+              .reduce((acc, t) => acc + (Number(t.estimated_hours) || 0), 0);
+            return { ...member, est_hours: Math.round(hrs * 10) / 10 };
+          })
+        : base;
+
+    const filtered = qLower
+      ? scaled.filter(
+          (m) =>
+            m.full_name.toLowerCase().includes(qLower) ||
+            (m.department || '').toLowerCase().includes(qLower) ||
+            m.role.toLowerCase().includes(qLower)
+        )
+      : scaled;
+
+    return [...filtered].sort((a, b) => b.est_hours - a.est_hours);
+  }, [summary, useComputedTasks, timeframe, timeframeTasks, qLower]);
+
+  const filteredProjectHealth = useMemo(() => {
+    const list = summary?.project_health || [];
+    if (!qLower) return list;
+    return list.filter(
+      (p) =>
+        p.name.toLowerCase().includes(qLower) ||
+        (p.department || '').toLowerCase().includes(qLower) ||
+        p.health.toLowerCase().includes(qLower)
+    );
+  }, [summary, qLower]);
+
+  const filteredDepts = useMemo(() => {
+    const list = summary?.department_performance || [];
+    if (!qLower) return list;
+    return list.filter((d) => d.department.toLowerCase().includes(qLower));
+  }, [summary, qLower]);
+
+  const filteredActivities = useMemo(() => {
+    const list = summary?.recent_activities || [];
+    if (!qLower) return list;
+    return list.filter(
+      (a) =>
+        a.actor.toLowerCase().includes(qLower) ||
+        a.details.toLowerCase().includes(qLower) ||
+        a.action.toLowerCase().includes(qLower)
+    );
+  }, [summary, qLower]);
+
+  const filteredUpcoming = useMemo(() => {
+    const list = summary?.upcoming_items || [];
+    if (!qLower) return list;
+    return list.filter(
+      (u) => u.title.toLowerCase().includes(qLower) || u.meta.toLowerCase().includes(qLower)
+    );
+  }, [summary, qLower]);
+
+  const totalTasksCount = computedKpis.total;
+
+  // Register CSV Export for Global Controls Bar
+  useEffect(() => {
+    registerExport(() => {
+      const rows: Array<Record<string, any>> = [
+        {
+          Section: 'KPI_Summary',
+          Timeframe: timeframe,
+          Metric: 'Total Tasks',
+          Value: computedKpis.total,
+          Context: user?.org_name || 'Organization',
+        },
+        {
+          Section: 'KPI_Summary',
+          Timeframe: timeframe,
+          Metric: 'Completed Tasks',
+          Value: computedKpis.completed,
+          Context: user?.org_name || 'Organization',
+        },
+        {
+          Section: 'KPI_Summary',
+          Timeframe: timeframe,
+          Metric: 'Overdue Tasks',
+          Value: computedKpis.overdue,
+          Context: user?.org_name || 'Organization',
+        },
+        {
+          Section: 'KPI_Summary',
+          Timeframe: timeframe,
+          Metric: 'Active Projects',
+          Value: computedKpis.activeProjects,
+          Context: user?.org_name || 'Organization',
+        },
+        ...teamWorkload.map((w) => ({
+          Section: 'Team_Workload',
+          Timeframe: timeframe,
+          Metric: w.full_name,
+          Value: `${w.est_hours}h`,
+          Context: `${w.role} (${w.department || 'Operations'})`,
+        })),
+        ...filteredProjectHealth.map((p) => ({
+          Section: 'Project_Health',
+          Timeframe: timeframe,
+          Metric: p.name,
+          Value: `${p.progress}% (${p.health})`,
+          Context: `${p.completed_tasks}/${p.total_tasks} tasks`,
+        })),
+      ];
+      return {
+        filename: `smartcorp_dashboard_${timeframe.toLowerCase()}.csv`,
+        rows,
+      };
+    });
+    return () => registerExport(null);
+  }, [registerExport, timeframe, computedKpis, teamWorkload, filteredProjectHealth, user]);
 
   const employeeA = useMemo<TeamWorkloadMember | undefined>(() => {
     return teamWorkload.find((u) => u.user_id === employeeAId) || teamWorkload[0];
@@ -180,12 +371,6 @@ export const DashboardPage: React.FC = () => {
     ];
   }, [employeeA, employeeB, simulation]);
 
-  const totalTasksCount = useMemo(() => {
-    if (typeof summary?.total_tasks === 'number') return summary.total_tasks;
-    if (!summary?.task_status_breakdown) return 0;
-    return summary.task_status_breakdown.reduce((acc, curr) => acc + curr.count, 0);
-  }, [summary]);
-
   const greeting = useMemo(() => {
     const hr = new Date().getHours();
     if (hr < 12) return 'Good morning';
@@ -208,7 +393,7 @@ export const DashboardPage: React.FC = () => {
   const isHR = user?.role === 'HR';
 
   return (
-    <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6 bg-canvas text-text-primary">
+    <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6 bg-[#FAF9F6] dark:bg-[#09090B] text-text-primary">
       {/* Top Welcome & Quick Actions Header */}
       <section className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2">
         <div className="space-y-1">
@@ -294,13 +479,13 @@ export const DashboardPage: React.FC = () => {
             <SkeletonBlock className="h-8 w-16" />
           ) : (
             <div className="text-3xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
-              {summary?.completed_tasks ?? 0}
+              {computedKpis.completed}
             </div>
           )}
           <div className="flex items-center justify-between text-[11px] text-text-muted pt-1">
             <span>
               {totalTasksCount > 0
-                ? `${Math.round(((summary?.completed_tasks ?? 0) / totalTasksCount) * 100)}% completion rate`
+                ? `${Math.round((computedKpis.completed / totalTasksCount) * 100)}% completion rate`
                 : 'Validated deliverables'}
             </span>
             <span className="inline-flex items-center gap-0.5 text-emerald-600 font-medium group-hover:underline">
@@ -317,7 +502,7 @@ export const DashboardPage: React.FC = () => {
             <span className="text-xs font-medium text-text-muted">Overdue Tasks</span>
             <div
               className={`w-8 h-8 rounded-lg flex items-center justify-center ${
-                (summary?.overdue_tasks || 0) > 0
+                computedKpis.overdue > 0
                   ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
                   : 'bg-subtle text-text-muted'
               }`}
@@ -330,16 +515,16 @@ export const DashboardPage: React.FC = () => {
           ) : (
             <div
               className={`text-3xl font-bold font-mono tabular-nums ${
-                (summary?.overdue_tasks || 0) > 0
+                computedKpis.overdue > 0
                   ? 'text-rose-600 dark:text-rose-400'
                   : 'text-text-primary'
               }`}
             >
-              {summary?.overdue_tasks ?? 0}
+              {computedKpis.overdue}
             </div>
           )}
           <div className="flex items-center justify-between text-[11px] text-text-muted pt-1">
-            <span>{(summary?.overdue_tasks || 0) > 0 ? 'Needs immediate triage' : 'Zero overdue items'}</span>
+            <span>{computedKpis.overdue > 0 ? 'Needs immediate triage' : 'Zero overdue items'}</span>
             <span className="inline-flex items-center gap-0.5 text-rose-600 font-medium group-hover:underline">
               Inspect <ArrowUpRight size={12} />
             </span>
@@ -360,7 +545,7 @@ export const DashboardPage: React.FC = () => {
             <SkeletonBlock className="h-8 w-16" />
           ) : (
             <div className="text-3xl font-bold font-mono tabular-nums text-text-primary">
-              {summary?.active_projects ?? 0}
+              {computedKpis.activeProjects}
             </div>
           )}
           <div className="flex items-center justify-between text-[11px] text-text-muted pt-1">
@@ -492,7 +677,7 @@ export const DashboardPage: React.FC = () => {
                   <PieChart>
                     <Tooltip />
                     <Pie
-                      data={summary?.task_status_breakdown || []}
+                      data={computedStatusBreakdown}
                       cx="50%"
                       cy="50%"
                       innerRadius={56}
@@ -501,11 +686,11 @@ export const DashboardPage: React.FC = () => {
                       dataKey="count"
                       nameKey="status"
                     >
-                      {(summary?.task_status_breakdown || []).map((entry) => (
+                      {computedStatusBreakdown.map((entry) => (
                         <Cell
                           key={entry.status}
                           fill={STATUS_COLORS[entry.status] || '#0D9488'}
-                          stroke={isDark ? '#11161E' : '#FFFFFF'}
+                          stroke={isDark ? '#111318' : '#FFFFFF'}
                           strokeWidth={2}
                         />
                       ))}
@@ -521,7 +706,7 @@ export const DashboardPage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border">
-            {(summary?.task_status_breakdown || []).map((item) => (
+            {computedStatusBreakdown.map((item) => (
               <div key={item.status} className="px-2.5 py-1.5 rounded-lg bg-canvas border border-border flex items-center justify-between text-[11px]">
                 <span className="flex items-center gap-1.5 truncate text-text-muted">
                   <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: STATUS_COLORS[item.status] || '#0D9488' }} />
@@ -591,8 +776,8 @@ export const DashboardPage: React.FC = () => {
           </div>
 
           <div className="space-y-3">
-            {(summary?.department_performance || []).slice(0, 5).map((dept) => (
-              <div key={dept.department} className="p-3 rounded-lg bg-canvas border border-border space-y-1.5">
+            {filteredDepts.slice(0, 5).map((dept) => (
+              <div key={dept.department} className="p-3 rounded-lg bg-[#FAF9F6] dark:bg-[#09090B] border border-[#E6E4DD] dark:border-zinc-800 space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-text-primary">{dept.department}</span>
                   <span className="font-mono text-[11px] text-text-muted tabular-nums">
@@ -602,12 +787,15 @@ export const DashboardPage: React.FC = () => {
                 <div className="w-full h-1.5 rounded-full bg-elevated overflow-hidden">
                   <div className="h-full bg-teal-600 rounded-full" style={{ width: `${dept.completion_rate}%` }} />
                 </div>
-                <div className="flex justify-between text-[10px] font-mono text-text-muted">
+                <div className="flex justify-between text-[10px] font-mono text-text-muted tabular-nums">
                   <span>{dept.members} members</span>
                   <span>{dept.active_hours}h active load</span>
                 </div>
               </div>
             ))}
+            {filteredDepts.length === 0 && (
+              <p className="text-xs text-text-muted py-4 text-center">No departments match the active filter.</p>
+            )}
           </div>
         </Card>
       </section>
@@ -629,11 +817,11 @@ export const DashboardPage: React.FC = () => {
             </button>
           </div>
           <div className="space-y-3">
-            {(summary?.project_health || []).map((proj) => (
+            {filteredProjectHealth.map((proj) => (
               <div
                 key={proj.id}
                 onClick={() => navigate('/projects')}
-                className="p-3 rounded-lg bg-canvas border border-border hover:border-teal-600/40 cursor-pointer space-y-2 transition-colors"
+                className="p-3 rounded-lg bg-[#FAF9F6] dark:bg-[#09090B] border border-[#E6E4DD] dark:border-zinc-800 hover:border-teal-600/40 cursor-pointer space-y-2 transition-colors"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-text-primary truncate">{proj.name}</span>
@@ -642,12 +830,15 @@ export const DashboardPage: React.FC = () => {
                 <div className="w-full h-1.5 rounded-full bg-elevated overflow-hidden">
                   <div className="h-full bg-teal-600 rounded-full" style={{ width: `${proj.progress}%` }} />
                 </div>
-                <div className="flex items-center justify-between text-[10px] font-mono text-text-muted">
+                <div className="flex items-center justify-between text-[10px] font-mono text-text-muted tabular-nums">
                   <span>{proj.completed_tasks}/{proj.total_tasks} tasks ({proj.progress}%)</span>
                   {proj.overdue_tasks > 0 && <span className="text-rose-600">{proj.overdue_tasks} overdue</span>}
                 </div>
               </div>
             ))}
+            {filteredProjectHealth.length === 0 && (
+              <p className="text-xs text-text-muted py-4 text-center">No projects match the active filter.</p>
+            )}
           </div>
         </Card>
 
@@ -724,20 +915,23 @@ export const DashboardPage: React.FC = () => {
           </div>
 
           <div className="space-y-2">
-            {(summary?.upcoming_items || []).slice(0, 3).map((item) => (
-              <div key={item.id} className="p-2.5 rounded-lg bg-canvas border border-border flex items-center justify-between gap-2 text-xs">
+            {filteredUpcoming.slice(0, 3).map((item) => (
+              <div key={item.id} className="p-2.5 rounded-lg bg-[#FAF9F6] dark:bg-[#09090B] border border-[#E6E4DD] dark:border-zinc-800 flex items-center justify-between gap-2 text-xs">
                 <div className="min-w-0">
                   <div className="font-medium text-text-primary truncate">{item.title}</div>
-                  <div className="text-[10px] font-mono text-text-muted">{item.meta}</div>
+                  <div className="text-[10px] font-mono text-text-muted tabular-nums">{item.meta}</div>
                 </div>
                 <Badge tone={item.type === 'deadline' ? 'rose' : 'teal'}>
                   {new Date(item.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
                 </Badge>
               </div>
             ))}
+            {filteredUpcoming.length === 0 && (
+              <p className="text-[11px] text-text-muted py-2">No upcoming items in this view.</p>
+            )}
           </div>
 
-          <div className="pt-3 border-t border-border space-y-2">
+          <div className="pt-3 border-t border-[#E6E4DD] dark:border-zinc-800 space-y-2">
             <div className="flex items-center justify-between text-[10px] font-mono uppercase text-text-muted">
               <span className="flex items-center gap-1">
                 <Activity size={12} /> Recent Activity
@@ -749,7 +943,7 @@ export const DashboardPage: React.FC = () => {
               )}
             </div>
             <div className="space-y-2 max-h-44 overflow-y-auto">
-              {(summary?.recent_activities || []).slice(0, 5).map((act) => (
+              {filteredActivities.slice(0, 5).map((act) => (
                 <div key={act.id} className="text-[11px] flex items-start gap-2">
                   <Avatar name={act.actor} size="xs" />
                   <div className="min-w-0 flex-1">
@@ -758,6 +952,9 @@ export const DashboardPage: React.FC = () => {
                   </div>
                 </div>
               ))}
+              {filteredActivities.length === 0 && (
+                <p className="text-[11px] text-text-muted py-2">No recent activity matches the active filter.</p>
+              )}
             </div>
           </div>
         </Card>

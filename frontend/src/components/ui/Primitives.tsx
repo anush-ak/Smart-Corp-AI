@@ -20,7 +20,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
   actions,
 }) => {
   return (
-    <div className="px-5 sm:px-6 py-4 border-b border-border flex flex-wrap items-center justify-between gap-3 shrink-0 bg-surface">
+    <div className="px-5 sm:px-6 py-4 border-b border-[#E6E4DD] dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3 shrink-0 bg-white dark:bg-[#111318]">
       <div className="flex items-center space-x-3 min-w-0">
         {Icon && (
           <div className="w-9 h-9 rounded-lg bg-teal-600/10 border border-teal-600/20 flex items-center justify-center text-teal-700 dark:text-teal-400 shrink-0">
@@ -117,8 +117,8 @@ interface CardProps {
 export const Card: React.FC<CardProps> = ({ children, className = '', onClick }) => (
   <div
     onClick={onClick}
-    className={`rounded-xl bg-surface border border-border shadow-xs ${
-      onClick ? 'cursor-pointer hover:border-teal-600/40 transition-colors' : ''
+    className={`rounded-xl bg-white dark:bg-[#111318] border border-[#E6E4DD] dark:border-zinc-800 shadow-[0_1px_2px_rgba(0,0,0,0.03)] ${
+      onClick ? 'cursor-pointer hover:border-teal-600/40 dark:hover:border-teal-500/40 transition-colors' : ''
     } ${className}`}
   >
     {children}

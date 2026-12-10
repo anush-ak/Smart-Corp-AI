@@ -13,6 +13,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useWorkspaceControls, isWithinTimeframe } from '../context/WorkspaceControlsContext';
 import { useLayout } from '../components/ui/LayoutContext';
 import { useWebSocket } from '../hooks/useWebSocket';
 import { API_BASE_URL } from '../config';
@@ -37,6 +38,7 @@ const HEALTH_TONE: Record<string, 'emerald' | 'amber' | 'rose'> = {
 
 export const ProjectsPage: React.FC = () => {
   const { user, token } = useAuth();
+  const { searchQuery: globalSearch, timeframe, registerExport } = useWorkspaceControls();
   const { openCreateModal, pushToast } = useLayout();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -160,19 +162,35 @@ export const ProjectsPage: React.FC = () => {
   };
 
   const filtered = useMemo(() => {
+    const activeSearch = (search || globalSearch).trim().toLowerCase();
     return projects.filter((p) => {
+      if (!isWithinTimeframe(p.deadline || p.created_at, timeframe)) return false;
       if (statusFilter !== 'All' && p.status !== statusFilter) return false;
-      if (search.trim()) {
-        const q = search.toLowerCase();
+      if (activeSearch) {
         return (
-          p.name.toLowerCase().includes(q) ||
-          (p.department || '').toLowerCase().includes(q) ||
-          (p.description || '').toLowerCase().includes(q)
+          p.name.toLowerCase().includes(activeSearch) ||
+          (p.department || '').toLowerCase().includes(activeSearch) ||
+          (p.description || '').toLowerCase().includes(activeSearch)
         );
       }
       return true;
     });
-  }, [projects, statusFilter, search]);
+  }, [projects, statusFilter, search, globalSearch, timeframe]);
+
+  useEffect(() => {
+    registerExport(() => ({
+      filename: `smartcorp_projects_${timeframe.toLowerCase()}.csv`,
+      rows: filtered.map((p) => ({
+        id: p.id,
+        name: p.name,
+        department: p.department,
+        status: p.status,
+        progress: p.progress ?? 0,
+        deadline: p.deadline || '',
+        created_at: p.created_at || '',
+      })),
+    }));
+  }, [registerExport, filtered, timeframe]);
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-canvas">

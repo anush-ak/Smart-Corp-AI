@@ -4,31 +4,31 @@
 
 @layer base {
   :root {
-    --canvas: #F6F7F9;
-    --sidebar: #0F172A;
-    --sidebar-hover: #1E293B;
-    --sidebar-border: #1E293B;
+    --canvas: #FAF9F6;
+    --sidebar: #111318;
+    --sidebar-hover: rgba(255, 255, 255, 0.06);
+    --sidebar-border: rgba(255, 255, 255, 0.10);
     --surface: #FFFFFF;
-    --elevated: #F1F5F9;
-    --subtle: #F3F4F6;
-    --border: #E2E8F0;
-    --text-primary: #0F172A;
-    --text-muted: #64748B;
+    --elevated: #F3F2EC;
+    --subtle: #F4F3EE;
+    --border: #E6E4DD;
+    --text-primary: #111318;
+    --text-muted: #6B6A65;
     --primary: #0D9488;
     --primary-hover: #0F766E;
   }
 
   .dark {
-    --canvas: #090C10;
-    --sidebar: #0B0F17;
-    --sidebar-hover: #161E2E;
-    --sidebar-border: #1E293B;
-    --surface: #11161E;
-    --elevated: #171E29;
-    --subtle: #141A24;
-    --border: #232B38;
-    --text-primary: #F1F5F9;
-    --text-muted: #94A3B8;
+    --canvas: #09090B;
+    --sidebar: #111318;
+    --sidebar-hover: rgba(255, 255, 255, 0.06);
+    --sidebar-border: rgba(255, 255, 255, 0.10);
+    --surface: #111318;
+    --elevated: #181B22;
+    --subtle: #161920;
+    --border: #27272A;
+    --text-primary: #FAFAFA;
+    --text-muted: #A1A1AA;
     --primary: #14B8A6;
     --primary-hover: #0D9488;
   }
@@ -57,19 +57,19 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #CBD5E1;
+  background: #D6D3C9;
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #94A3B8;
+  background: #A8A29E;
 }
 
 .dark ::-webkit-scrollbar-thumb {
-  background: #252B36;
+  background: #27272A;
   border-radius: 3px;
 }
 
 .dark ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: #3F3F46;
 }
