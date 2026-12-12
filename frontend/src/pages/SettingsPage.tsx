@@ -11,16 +11,23 @@ import {
   Trash2,
   Lock,
   Save,
+  RotateCcw,
+  Users,
+  Sliders,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../context/PermissionsContext';
 import { useTheme } from '../context/ThemeContext';
 import { useLayout } from '../components/ui/LayoutContext';
 import { API_BASE_URL } from '../config';
 import { PageHeader, Card, Badge, Button, Avatar, ErrorBanner } from '../components/ui/Primitives';
-import { RbacMatrixResponse, Role } from '../types';
+import { FeatureCatalogItem, FeaturePermissionsMatrixResponse, Role } from '../types';
+
+type OverrideChoice = 'inherit' | 'show' | 'hide';
 
 export const SettingsPage: React.FC = () => {
   const { user, token, logout, updateUserState } = useAuth();
+  const { catalog: myCatalog, hasFeature, refreshPermissions } = usePermissions();
   const { theme, setTheme } = useTheme();
   const { pushToast } = useLayout();
 
@@ -40,59 +47,123 @@ export const SettingsPage: React.FC = () => {
   const [isSavingPw, setIsSavingPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [rbacData, setRbacData] = useState<RbacMatrixResponse | null>(null);
-  const [togglingKey, setTogglingKey] = useState<string | null>(null);
+  const [matrixData, setMatrixData] = useState<FeaturePermissionsMatrixResponse | null>(null);
+  const [draftRoleMatrix, setDraftRoleMatrix] = useState<Record<Role, Record<string, boolean>> | null>(null);
+  const [draftUserOverrides, setDraftUserOverrides] = useState<Record<string, Record<string, boolean>>>({});
+  const [adminTab, setAdminTab] = useState<'roles' | 'users'>('roles');
+  const [selectedOverrideEmail, setSelectedOverrideEmail] = useState<string>('');
+  const [isSavingMatrix, setIsSavingMatrix] = useState(false);
+  const [isLoadingMatrix, setIsLoadingMatrix] = useState(false);
 
-  const fetchRbacMatrix = useCallback(async () => {
-    if (!token) return;
+  const syncMatrixState = useCallback((data: FeaturePermissionsMatrixResponse) => {
+    setMatrixData(data);
+    setDraftRoleMatrix(JSON.parse(JSON.stringify(data.role_matrix)));
+    setDraftUserOverrides(JSON.parse(JSON.stringify(data.user_overrides || {})));
+    if (data.users && data.users.length > 0) {
+      setSelectedOverrideEmail((prev) => {
+        if (prev && data.users.some((u) => u.email.toLowerCase() === prev.toLowerCase())) {
+          return prev;
+        }
+        const nonAdmin = data.users.find((u) => u.role !== 'Admin');
+        return (nonAdmin || data.users[0]).email.toLowerCase();
+      });
+    }
+  }, []);
+
+  const fetchPermissionMatrix = useCallback(async () => {
+    if (!token || user?.role !== 'Admin') return;
+    setIsLoadingMatrix(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/settings/rbac`, {
+      const res = await fetch(`${API_BASE_URL}/api/permissions/matrix`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
-        setRbacData(await res.json());
+        syncMatrixState(await res.json());
       }
     } catch {
       // ignore
+    } finally {
+      setIsLoadingMatrix(false);
     }
-  }, [token]);
+  }, [token, user?.role, syncMatrixState]);
 
   useEffect(() => {
-    fetchRbacMatrix();
-  }, [fetchRbacMatrix]);
+    fetchPermissionMatrix();
+  }, [fetchPermissionMatrix]);
 
-  const handleToggleRbac = async (role: Role, permissionKey: string, currentVal: boolean) => {
+  const handleToggleRoleFeature = (role: Role, featureKey: string) => {
+    if (role === 'Admin' && (featureKey === 'admin_access_control' || featureKey === 'overview')) {
+      return;
+    }
+    setDraftRoleMatrix((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        [role]: {
+          ...(prev[role] || {}),
+          [featureKey]: !prev[role]?.[featureKey],
+        },
+      };
+    });
+  };
+
+  const handleSetUserOverride = (email: string, featureKey: string, choice: OverrideChoice) => {
+    const key = email.toLowerCase();
+    setDraftUserOverrides((prev) => {
+      const next = { ...prev };
+      const currentMap = { ...(next[key] || {}) };
+      if (choice === 'inherit') {
+        delete currentMap[featureKey];
+      } else {
+        currentMap[featureKey] = choice === 'show';
+      }
+      if (Object.keys(currentMap).length === 0) {
+        delete next[key];
+      } else {
+        next[key] = currentMap;
+      }
+      return next;
+    });
+  };
+
+  const handleSaveMatrix = async (resetDefaults = false) => {
     if (!token || user?.role !== 'Admin') return;
-    const toggleId = `${role}:${permissionKey}`;
-    setTogglingKey(toggleId);
+    setIsSavingMatrix(true);
     setError(null);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/settings/rbac`, {
+      const res = await fetch(`${API_BASE_URL}/api/permissions/matrix`, {
         method: 'PUT',
         headers: {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          role,
-          permission_key: permissionKey,
-          enabled: !currentVal,
-        }),
+        body: JSON.stringify(
+          resetDefaults
+            ? { reset_defaults: true }
+            : {
+                role_matrix: draftRoleMatrix,
+                user_overrides: draftUserOverrides,
+              }
+        ),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.detail || 'Failed to update RBAC policy.');
+        throw new Error(data.detail || 'Failed to save feature visibility settings.');
       }
-      setRbacData(data);
+      syncMatrixState(data);
+      await refreshPermissions();
+      window.dispatchEvent(new CustomEvent('smartcorp:permissions-updated'));
       pushToast({
         tone: 'success',
-        title: 'RBAC Policy Updated',
-        message: `${role} • ${permissionKey} set to ${!currentVal ? 'Enabled' : 'Restricted'} (Audit Trail logged).`,
+        title: resetDefaults ? 'Defaults Restored' : 'Feature Visibility Saved',
+        message: resetDefaults
+          ? 'All role permissions and user overrides restored to default and logged in Audit Trail.'
+          : 'Sidebar modules and API access controls updated across the organization.',
       });
     } catch (err: any) {
       setError(err.message);
     } finally {
-      setTogglingKey(null);
+      setIsSavingMatrix(false);
     }
   };
 
@@ -219,18 +290,27 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
-  const permissions = [
-    { capability: 'Dashboard & Workspace Overview', allowed: true },
-    { capability: 'SmartCorp AI Assistant & Company Brain', allowed: true },
-    { capability: 'Data Analyst (CSV / Excel)', allowed: true },
-    { capability: 'Smart Calendar & Leave Application', allowed: true },
-    { capability: 'Personal Payslips & PDF Download', allowed: true },
-    { capability: 'Meeting Intelligence & Task Creation', allowed: user.role === 'Admin' || user.role === 'Manager' },
-    { capability: 'Company Brain Document Upload', allowed: user.role === 'Admin' || user.role === 'HR' },
-    { capability: 'Leave & Task Approvals', allowed: user.role === 'Admin' || user.role === 'Manager' || user.role === 'HR' },
-    { capability: 'Payroll Management Console', allowed: user.role === 'Admin' || user.role === 'HR' },
-    { capability: 'Tenant Audit Trail Inspection', allowed: user.role === 'Admin' || user.role === 'Manager' },
-  ];
+  const hasUnsavedMatrixChanges =
+    Boolean(matrixData && draftRoleMatrix) &&
+    (JSON.stringify(matrixData?.role_matrix) !== JSON.stringify(draftRoleMatrix) ||
+      JSON.stringify(matrixData?.user_overrides || {}) !== JSON.stringify(draftUserOverrides || {}));
+
+  const groupCatalogByCategory = (items: FeatureCatalogItem[]) => {
+    const groups: { category: string; items: FeatureCatalogItem[] }[] = [];
+    items.forEach((item) => {
+      let existing = groups.find((g) => g.category === item.category);
+      if (!existing) {
+        existing = { category: item.category, items: [] };
+        groups.push(existing);
+      }
+      existing.items.push(item);
+    });
+    return groups;
+  };
+
+  const selectedOverrideUser = matrixData?.users.find(
+    (u) => u.email.toLowerCase() === selectedOverrideEmail.toLowerCase()
+  );
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-canvas">
@@ -439,117 +519,321 @@ export const SettingsPage: React.FC = () => {
             </div>
           </Card>
 
-          {/* Interactive RBAC Matrix (Rippling-Style Governance) */}
-          <Card className="p-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-              <div className="flex items-center space-x-2">
-                <Shield size={15} className="text-emerald-600" />
-                <div>
-                  <h2 className="text-xs font-semibold uppercase tracking-wider text-text-primary">
-                    Role-Based Access Scope
-                  </h2>
-                  <p className="text-[11px] text-text-muted mt-0.5">
-                    {user.role === 'Admin'
-                      ? 'Interactive Rippling-style RBAC matrix — toggles persist in PostgreSQL and record to Audit Trail.'
-                      : 'Active capability scope for your role. Contact an Admin to modify organizational permissions.'}
-                  </p>
+          {/* Admin Feature Visibility Matrix / Role Scope */}
+          {user.role === 'Admin' ? (
+            <Card className="p-6 space-y-5 bg-white dark:bg-[#111318] border-[#E6E4DD] dark:border-zinc-800">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+                <div className="flex items-center space-x-2.5">
+                  <Shield size={16} className="text-indigo-500" strokeWidth={1.75} />
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-xs font-semibold uppercase tracking-wider text-text-primary">
+                        Admin Feature Visibility Matrix
+                      </h2>
+                      {hasUnsavedMatrixChanges && (
+                        <Badge tone="amber">Unsaved Changes</Badge>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-text-muted mt-0.5">
+                      Control sidebar visibility, route access, and API enforcement per role or individual teammate. All updates write to the Audit Trail.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={isSavingMatrix || isLoadingMatrix}
+                    onClick={() => handleSaveMatrix(true)}
+                  >
+                    <RotateCcw size={13} strokeWidth={1.75} />
+                    <span>Reset Defaults</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    isLoading={isSavingMatrix}
+                    disabled={isLoadingMatrix || !draftRoleMatrix}
+                    onClick={() => handleSaveMatrix(false)}
+                  >
+                    <Save size={13} strokeWidth={1.75} />
+                    <span>Save Changes</span>
+                  </Button>
                 </div>
               </div>
-              <Badge tone={user.role === 'Admin' ? 'teal' : 'neutral'}>
-                {user.role === 'Admin' ? 'Admin Editable' : `Scope: ${user.role}`}
-              </Badge>
-            </div>
 
-            {rbacData ? (
-              user.role === 'Admin' ? (
-                <div className="overflow-x-auto rounded-xl border border-border">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="border-b border-border bg-subtle/60 text-[10px] font-mono uppercase text-text-muted">
-                        <th className="py-2.5 px-3.5">Capability</th>
-                        {rbacData.roles.map((r) => (
-                          <th key={r} className="py-2.5 px-3 text-center">
-                            {r}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {rbacData.capabilities.map((cap) => (
-                        <tr key={cap.key} className="hover:bg-subtle/30">
-                          <td className="py-2.5 px-3.5">
-                            <div className="font-medium text-text-primary">{cap.label}</div>
-                            <div className="text-[10px] font-mono text-text-muted">
-                              {cap.category} • {cap.key}
-                            </div>
-                          </td>
-                          {rbacData.roles.map((r) => {
-                            const enabled = Boolean(rbacData.matrix[r]?.[cap.key]);
-                            const isLocked = r === 'Admin' && cap.key === 'users.manage';
-                            const busy = togglingKey === `${r}:${cap.key}`;
-                            return (
-                              <td key={`${r}-${cap.key}`} className="py-2.5 px-3 text-center">
-                                <button
-                                  type="button"
-                                  disabled={isLocked || busy}
-                                  onClick={() => handleToggleRbac(r, cap.key, enabled)}
-                                  title={
-                                    isLocked
-                                      ? 'Admin governance lock'
-                                      : `Toggle ${cap.label} for ${r}`
-                                  }
-                                  className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                                    enabled ? 'bg-teal-600' : 'bg-zinc-300 dark:bg-zinc-700'
-                                  }`}
-                                >
-                                  <span
-                                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
-                                      enabled ? 'translate-x-4' : 'translate-x-1'
-                                    }`}
-                                  />
-                                </button>
-                              </td>
-                            );
-                          })}
+              {/* Tabs */}
+              <div className="flex items-center gap-2 border-b border-border pb-3">
+                <button
+                  type="button"
+                  onClick={() => setAdminTab('roles')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                    adminTab === 'roles'
+                      ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30'
+                      : 'text-text-muted hover:text-text-primary hover:bg-subtle border border-transparent'
+                  }`}
+                >
+                  <Sliders size={14} strokeWidth={1.75} />
+                  <span>Role Visibility Matrix</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdminTab('users')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                    adminTab === 'users'
+                      ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30'
+                      : 'text-text-muted hover:text-text-primary hover:bg-subtle border border-transparent'
+                  }`}
+                >
+                  <Users size={14} strokeWidth={1.75} />
+                  <span>Individual User Overrides</span>
+                  {Object.keys(draftUserOverrides).length > 0 && (
+                    <Badge tone="teal">{Object.keys(draftUserOverrides).length}</Badge>
+                  )}
+                </button>
+              </div>
+
+              {matrixData && draftRoleMatrix ? (
+                adminTab === 'roles' ? (
+                  <div className="overflow-x-auto rounded-xl border border-[#E6E4DD] dark:border-zinc-800">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-border bg-subtle/60 text-[10px] font-mono uppercase text-text-muted">
+                          <th className="py-2.5 px-3.5">Feature / Module</th>
+                          {matrixData.roles.map((r) => (
+                            <th key={r} className="py-2.5 px-3 text-center">
+                              <div className="inline-flex items-center gap-1">
+                                <span>{r}</span>
+                                {r === 'Admin' && <Lock size={10} className="text-text-muted" />}
+                              </div>
+                            </th>
+                          ))}
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                  {rbacData.capabilities.map((cap) => {
-                    const allowed = Boolean(rbacData.matrix[user.role]?.[cap.key]);
-                    return (
-                      <div
-                        key={cap.key}
-                        className="p-3 rounded-lg bg-canvas border border-border flex items-center justify-between gap-2"
-                      >
-                        <span className="text-text-primary">{cap.label}</span>
-                        <Badge tone={allowed ? 'emerald' : 'neutral'}>
-                          {allowed ? 'Enabled' : 'Restricted'}
-                        </Badge>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {groupCatalogByCategory(matrixData.catalog).map((group) => (
+                          <React.Fragment key={group.category}>
+                            <tr className="bg-subtle/40">
+                              <td
+                                colSpan={matrixData.roles.length + 1}
+                                className="py-1.5 px-3.5 text-[10px] font-mono font-semibold uppercase tracking-wider text-text-muted"
+                              >
+                                {group.category}
+                              </td>
+                            </tr>
+                            {group.items.map((item) => (
+                              <tr key={item.key} className="hover:bg-subtle/30">
+                                <td className="py-2.5 px-3.5">
+                                  <div className="font-medium text-text-primary">{item.label}</div>
+                                  <div className="text-[10px] font-mono text-text-muted">{item.key}</div>
+                                </td>
+                                {matrixData.roles.map((r) => {
+                                  const isAdminLocked = r === 'Admin';
+                                  const enabled = isAdminLocked ? true : Boolean(draftRoleMatrix[r]?.[item.key]);
+                                  return (
+                                    <td key={`${r}-${item.key}`} className="py-2.5 px-3 text-center">
+                                      <button
+                                        type="button"
+                                        disabled={isAdminLocked || isSavingMatrix}
+                                        onClick={() => handleToggleRoleFeature(r, item.key)}
+                                        title={
+                                          isAdminLocked
+                                            ? 'Admin features are locked ON'
+                                            : `Toggle ${item.label} for ${r}`
+                                        }
+                                        className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                                          enabled ? 'bg-indigo-500' : 'bg-zinc-300 dark:bg-zinc-700'
+                                        }`}
+                                      >
+                                        <span
+                                          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                                            enabled ? 'translate-x-4' : 'translate-x-1'
+                                          }`}
+                                        />
+                                      </button>
+                                    </td>
+                                  );
+                                })}
+                              </tr>
+                            ))}
+                          </React.Fragment>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-canvas border border-[#E6E4DD] dark:border-zinc-800">
+                      <div className="space-y-0.5">
+                        <label
+                          htmlFor="override-user-select"
+                          className="text-xs font-semibold text-text-primary block"
+                        >
+                          Select Teammate for Per-User Override
+                        </label>
+                        <p className="text-[11px] text-text-muted">
+                          Force Show or Force Hide individual modules for one teammate without changing their role defaults.
+                        </p>
                       </div>
-                    );
-                  })}
+                      <select
+                        id="override-user-select"
+                        value={selectedOverrideEmail}
+                        onChange={(e) => setSelectedOverrideEmail(e.target.value)}
+                        className="px-3 py-2 text-xs rounded-lg bg-white dark:bg-[#111318] border border-border text-text-primary focus:outline-none focus:border-indigo-500 min-w-[230px]"
+                      >
+                        {matrixData.users.map((u) => (
+                          <option key={u.id} value={u.email.toLowerCase()}>
+                            {u.name} ({u.role}) — {u.email}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {selectedOverrideUser && (
+                      <div className="space-y-4">
+                        {groupCatalogByCategory(matrixData.catalog).map((group) => (
+                          <div
+                            key={group.category}
+                            className="rounded-xl border border-[#E6E4DD] dark:border-zinc-800 overflow-hidden"
+                          >
+                            <div className="px-3.5 py-2 bg-subtle/50 border-b border-border text-[10px] font-mono font-semibold uppercase tracking-wider text-text-muted">
+                              {group.category}
+                            </div>
+                            <div className="divide-y divide-border">
+                              {group.items.map((item) => {
+                                const emailKey = selectedOverrideUser.email.toLowerCase();
+                                const userMap = draftUserOverrides[emailKey] || {};
+                                const hasOverride = Object.prototype.hasOwnProperty.call(userMap, item.key);
+                                const choice: OverrideChoice = !hasOverride
+                                  ? 'inherit'
+                                  : userMap[item.key]
+                                  ? 'show'
+                                  : 'hide';
+                                const roleDefault = Boolean(
+                                  draftRoleMatrix[selectedOverrideUser.role]?.[item.key]
+                                );
+                                const isLockedAdminOverride =
+                                  selectedOverrideUser.role === 'Admin' &&
+                                  (item.key === 'admin_access_control' || item.key === 'overview');
+
+                                return (
+                                  <div
+                                    key={item.key}
+                                    className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-[#111318]"
+                                  >
+                                    <div>
+                                      <div className="flex items-center gap-2">
+                                        <span className="text-xs font-medium text-text-primary">
+                                          {item.label}
+                                        </span>
+                                        <Badge tone={roleDefault ? 'emerald' : 'neutral'}>
+                                          Role Default: {roleDefault ? 'Show' : 'Hide'}
+                                        </Badge>
+                                      </div>
+                                      <div className="text-[10px] font-mono text-text-muted mt-0.5">
+                                        {item.key}
+                                      </div>
+                                    </div>
+
+                                    <div className="inline-flex rounded-lg border border-border bg-canvas p-0.5 text-[11px]">
+                                      {(
+                                        [
+                                          { id: 'inherit', label: 'Inherit from Role' },
+                                          { id: 'show', label: 'Force Show' },
+                                          { id: 'hide', label: 'Force Hide' },
+                                        ] as { id: OverrideChoice; label: string }[]
+                                      ).map((opt) => {
+                                        const active = choice === opt.id;
+                                        return (
+                                          <button
+                                            key={opt.id}
+                                            type="button"
+                                            disabled={isLockedAdminOverride || isSavingMatrix}
+                                            onClick={() =>
+                                              handleSetUserOverride(
+                                                selectedOverrideUser.email,
+                                                item.key,
+                                                opt.id
+                                              )
+                                            }
+                                            className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                                              active
+                                                ? opt.id === 'show'
+                                                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                                  : opt.id === 'hide'
+                                                  ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                                                  : 'bg-white dark:bg-[#18181B] text-text-primary shadow-xs'
+                                                : 'text-text-muted hover:text-text-primary'
+                                            }`}
+                                          >
+                                            {opt.label}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )
+              ) : (
+                <div className="text-xs text-text-muted py-6 text-center font-mono">
+                  Loading feature visibility matrix...
                 </div>
-              )
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                {permissions.map((perm) => (
-                  <div
-                    key={perm.capability}
-                    className="p-3 rounded-lg bg-canvas border border-border flex items-center justify-between gap-2"
-                  >
-                    <span className="text-text-primary">{perm.capability}</span>
-                    <Badge tone={perm.allowed ? 'emerald' : 'neutral'}>
-                      {perm.allowed ? 'Enabled' : 'Restricted'}
-                    </Badge>
+              )}
+            </Card>
+          ) : (
+            <Card className="p-6 space-y-4 bg-white dark:bg-[#111318] border-[#E6E4DD] dark:border-zinc-800">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+                <div className="flex items-center space-x-2">
+                  <Shield size={16} className="text-emerald-600" strokeWidth={1.75} />
+                  <div>
+                    <h2 className="text-xs font-semibold uppercase tracking-wider text-text-primary">
+                      Active Workspace Features
+                    </h2>
+                    <p className="text-[11px] text-text-muted mt-0.5">
+                      Read-only summary of modules enabled for your account. Contact your Workspace Admin to request changes.
+                    </p>
+                  </div>
+                </div>
+                <Badge tone="neutral">Role: {user.role}</Badge>
+              </div>
+
+              <div className="space-y-4">
+                {groupCatalogByCategory(myCatalog).map((group) => (
+                  <div key={group.category} className="space-y-2">
+                    <div className="text-[10px] font-mono font-semibold uppercase tracking-wider text-text-muted">
+                      {group.category}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                      {group.items.map((item) => {
+                        const enabled = hasFeature(item.key);
+                        return (
+                          <div
+                            key={item.key}
+                            className="p-3 rounded-lg bg-canvas border border-[#E6E4DD] dark:border-zinc-800 flex items-center justify-between gap-2"
+                          >
+                            <span className="font-medium text-text-primary">{item.label}</span>
+                            <Badge tone={enabled ? 'emerald' : 'neutral'}>
+                              {enabled ? 'Enabled' : 'Hidden by Admin'}
+                            </Badge>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 ))}
               </div>
-            )}
-          </Card>
+            </Card>
+          )}
 
           <Card className="p-5 flex items-center justify-end">
             <Button variant="danger" size="sm" onClick={logout}>

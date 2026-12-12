@@ -26,6 +26,7 @@ from backend.models import (
     Notification,
 )
 from backend.auth import get_password_hash, hash_password
+from backend.permissions import get_or_create_feature_config
 from backend.services.payroll_service import calculate_indian_it_compensation, estimate_monthly_tds
 
 DEFAULT_LEAVE_QUOTAS = {
@@ -472,6 +473,9 @@ def ensure_new_feature_defaults(db=None):
                     ])
                     if float(st_task.logged_hours or 0.0) == 0.0:
                         st_task.logged_hours = round(float(st_task.estimated_hours or 4.0) * 0.5, 1)
+
+            # Idempotently seed default FeaturePermissionConfig for org
+            get_or_create_feature_config(db, org.id)
 
             # Seed starter Announcement if empty
             if db.query(Announcement).filter(Announcement.org_id == org.id).count() == 0 and lead:

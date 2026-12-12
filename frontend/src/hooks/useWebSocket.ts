@@ -74,6 +74,9 @@ export const useWebSocket = (options?: UseWebSocketOptions): WebSocketHookResult
           if (parsed.type === 'AUDIT_EVENT' && optionsRef.current?.onAuditEvent) {
             optionsRef.current.onAuditEvent(parsed.payload);
           }
+          if (parsed.type === 'PERMISSIONS_UPDATED') {
+            window.dispatchEvent(new CustomEvent('smartcorp:permissions-updated', { detail: parsed.payload }));
+          }
         } catch {
           // ignore non-JSON e.g. "pong"
         }

@@ -40,7 +40,7 @@ from backend.models import (
     Announcement,
 )
 from backend.auth import verify_password, create_access_token, decode_token_to_user, get_current_user, require_roles
-from backend.permissions import can_access_document
+from backend.permissions import can_access_document, require_feature
 from backend.rag_service import (
     ingest_pdf,
     ingest_text_file,
@@ -629,6 +629,7 @@ def get_audit_events(
     end_date: Optional[date] = Query(None),
     limit: int = Query(150, ge=1, le=500),
     current_user: User = Depends(require_roles("Admin", "Manager")),
+    _: User = Depends(require_feature("audit_trail")),
     db: Session = Depends(get_db),
 ):
     query = db.query(AuditEvent).filter(AuditEvent.org_id == current_user.org_id)
@@ -825,7 +826,7 @@ def _allowed_org_docs(db: Session, user: User) -> List[Document]:
 # Phase 3 Endpoints
 @app.get("/api/documents", response_model=List[DocumentResponse])
 def get_documents(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_feature("company_brain")),
     db: Session = Depends(get_db),
 ):
     docs = _allowed_org_docs(db, current_user)
@@ -859,6 +860,7 @@ async def upload_document(
     access_level: Optional[str] = Form("all"),
     description: Optional[str] = Form(None),
     current_user: User = Depends(require_roles("Admin", "HR")),
+    _: User = Depends(require_feature("company_brain_upload")),
     db: Session = Depends(get_db),
 ):
     import re as _re
@@ -990,7 +992,7 @@ async def upload_document(
 @app.post("/api/knowledge/ask", response_model=KnowledgeAskResponse)
 def ask_knowledge(
     payload: KnowledgeAskRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_feature("company_brain")),
     db: Session = Depends(get_db),
 ):
     allowed_docs = _allowed_org_docs(db, current_user)
@@ -1041,7 +1043,7 @@ def ask_knowledge(
 @app.get("/api/documents/search")
 def search_documents_and_knowledge(
     q: str = Query(..., min_length=1),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_feature("company_brain")),
     db: Session = Depends(get_db),
 ):
     clean_q = q.strip()
@@ -1349,6 +1351,7 @@ def serialize_task(task: Task) -> TaskResponse:
 def extract_meeting_action_items(
     payload: MeetingExtractRequest,
     current_user: User = Depends(require_roles("Admin", "Manager")),
+    _: User = Depends(require_feature("meeting_intelligence")),
     db: Session = Depends(get_db),
 ):
     users = (
@@ -2436,7 +2439,7 @@ def list_leave_requests(
     department: Optional[str] = Query(None),
     start_date: Optional[date] = Query(None),
     end_date: Optional[date] = Query(None),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_feature("leave_management")),
     db: Session = Depends(get_db),
 ):
     is_approver = current_user.role in ("Admin", "Manager", "HR")
@@ -2486,7 +2489,7 @@ def get_team_leave_calendar(
 @app.post("/api/leaves", status_code=status.HTTP_201_CREATED)
 async def apply_for_leave(
     payload: LeaveCreateRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_feature("leave_management")),
     db: Session = Depends(get_db),
 ):
     if payload.leave_type not in VALID_LEAVE_TYPES:
@@ -2560,6 +2563,7 @@ async def approve_leave_request(
     leave_id: int,
     payload: LeaveApproveRequest = LeaveApproveRequest(),
     current_user: User = Depends(require_roles("Admin", "Manager", "HR")),
+    _: User = Depends(require_feature("approvals")),
     db: Session = Depends(get_db),
 ):
     lv = (
@@ -2632,6 +2636,7 @@ async def reject_leave_request(
     leave_id: int,
     payload: LeaveRejectRequest,
     current_user: User = Depends(require_roles("Admin", "Manager", "HR")),
+    _: User = Depends(require_feature("approvals")),
     db: Session = Depends(get_db),
 ):
     lv = (

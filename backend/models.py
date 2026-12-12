@@ -455,3 +455,14 @@ class RolePermissionOverride(Base):
     enabled = Column(Boolean, nullable=False, default=True)
     updated_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class FeaturePermissionConfig(Base):
+    __tablename__ = "feature_permissions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    org_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    role_matrix_json = Column(Text, nullable=False, default="{}")
+    user_overrides_json = Column(Text, nullable=False, default="{}")
+    updated_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)

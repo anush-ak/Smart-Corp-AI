@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.auth import get_current_user, require_roles
+from backend.permissions import require_feature
 from backend.database import get_db
 from backend.models import Project, ProjectMilestone, Task, TaskActivity, TaskComment, User
 from backend.services.audit_service import create_notification, record_audit_and_broadcast
@@ -135,7 +136,7 @@ class MilestoneUpdateRequest(BaseModel):
 
 @router.get("/api/projects")
 def list_projects(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_feature("projects")),
     db: Session = Depends(get_db),
 ):
     projects = (
@@ -151,6 +152,7 @@ def list_projects(
 async def create_project(
     payload: ProjectCreateRequest,
     current_user: User = Depends(require_roles("Admin", "Manager")),
+    _: User = Depends(require_feature("projects")),
     db: Session = Depends(get_db),
 ):
     valid_statuses = {"Planning", "In Progress", "On Hold", "Completed"}

@@ -21,7 +21,7 @@ from backend.models import (
     TaskActivity,
     User,
 )
-from backend.permissions import can_access_document
+from backend.permissions import can_access_document, require_feature
 from backend.rag_service import search_knowledge_chunks
 from backend.meeting_service import analyze_meeting_intelligence, transcribe_audio_bytes
 from backend.services.analyst_service import analyze_dataset, answer_dataset_question
@@ -98,6 +98,7 @@ def _serialize_meeting(m: MeetingRecord) -> dict:
 def analyze_meeting(
     payload: MeetingAnalyzeRequest,
     current_user: User = Depends(require_roles("Admin", "Manager")),
+    _: User = Depends(require_feature("meeting_intelligence")),
     db: Session = Depends(get_db),
 ):
     users = db.query(User).filter(User.org_id == current_user.org_id, User.is_active == True).all()
@@ -248,7 +249,7 @@ class AnalystAskRequest(BaseModel):
 @router.post("/api/analyst/analyze")
 async def analyze_uploaded_dataset(
     file: UploadFile = File(...),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_feature("data_analyst")),
     db: Session = Depends(get_db),
 ):
     raw_name = os.path.basename(file.filename or "")
@@ -286,7 +287,7 @@ async def analyze_uploaded_dataset(
 @router.post("/api/analyst/ask")
 def ask_dataset_question_endpoint(
     payload: AnalystAskRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_feature("data_analyst")),
 ):
     return answer_dataset_question(payload.question, payload.analysis)
 
@@ -297,6 +298,7 @@ def ask_dataset_question_endpoint(
 @router.get("/api/project-intelligence")
 def get_project_intelligence(
     current_user: User = Depends(require_roles("Admin", "Manager")),
+    _: User = Depends(require_feature("project_intelligence")),
     db: Session = Depends(get_db),
 ):
     return analyze_project_intelligence(db, current_user.org_id)
@@ -343,7 +345,7 @@ def get_assistant_history(
 @router.post("/api/assistant/chat")
 def chat_with_unified_assistant(
     payload: AssistantChatRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_feature("ai_assistant")),
     db: Session = Depends(get_db),
 ):
     return run_unified_assistant(db, current_user, payload.message)
@@ -709,7 +711,7 @@ def mark_all_notifications_read(
 # ---------------------------------------------------------------------------
 @router.get("/api/approvals")
 def get_pending_approvals_center(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_feature("approvals")),
     db: Session = Depends(get_db),
 ):
     is_approver = current_user.role in ("Admin", "Manager", "HR")

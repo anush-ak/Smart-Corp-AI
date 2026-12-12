@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../context/PermissionsContext';
 import { useWorkspaceControls, isWithinTimeframe } from '../context/WorkspaceControlsContext';
 import { CitationPopover } from '../components/CitationPopover';
 import {
@@ -64,6 +65,7 @@ const PROMPT_CHIPS: PromptChip[] = [
 
 export const KnowledgeChatPage: React.FC = () => {
   const { user, token } = useAuth();
+  const { hasFeature } = usePermissions();
   const { searchQuery: globalSearch, timeframe, registerExport } = useWorkspaceControls();
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [isLoadingDocs, setIsLoadingDocs] = useState<boolean>(true);
@@ -95,7 +97,9 @@ export const KnowledgeChatPage: React.FC = () => {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const canUpload = user?.role === 'Admin' || user?.role === 'HR';
+  const canUpload =
+    (user?.role === 'Admin' || user?.role === 'HR' || hasFeature('company_brain_upload')) &&
+    hasFeature('company_brain_upload');
 
   const fetchDocuments = async () => {
     if (!token) return;

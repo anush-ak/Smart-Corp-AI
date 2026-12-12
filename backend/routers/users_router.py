@@ -1,6 +1,7 @@
+import json
 import os
 import re
-from typing import Optional
+from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -16,7 +17,18 @@ from backend.auth import (
 )
 from backend.database import get_db
 from backend.models import Announcement, Department, LeaveBalance, Project, RolePermissionOverride, Task, User
-from backend.permissions import RBAC_CAPABILITY_CATALOG, get_org_rbac_matrix
+from backend.permissions import (
+    FEATURE_CATALOG,
+    FEATURE_LABEL_MAP,
+    RBAC_CAPABILITY_CATALOG,
+    build_default_role_matrix,
+    get_or_create_feature_config,
+    get_org_rbac_matrix,
+    normalize_role_matrix,
+    normalize_user_overrides,
+    require_feature,
+    resolve_user_allowed_features,
+)
 from backend.seed import DEFAULT_LEAVE_QUOTAS
 from backend.services.audit_service import create_notification, record_audit_and_broadcast
 
@@ -460,7 +472,7 @@ class DepartmentUpdateRequest(BaseModel):
 
 @router.get("/api/departments")
 def list_departments(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_feature("departments")),
     db: Session = Depends(get_db),
 ):
     depts = (
@@ -786,4 +798,144 @@ async def update_rbac_permission(
         "capabilities": RBAC_CAPABILITY_CATALOG,
         "matrix": matrix_after,
         "can_edit": True,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Dynamic Feature Visibility Engine Endpoints (/api/permissions/*)
+# ---------------------------------------------------------------------------
+class FeatureMatrixUpdateRequest(BaseModel):
+    role_matrix: Optional[Dict[str, Dict[str, bool]]] = None
+    user_overrides: Optional[Dict[str, Dict[str, bool]]] = None
+    reset_defaults: bool = False
+
+
+@router.get("/api/permissions/me")
+def get_my_feature_permissions(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    allowed = resolve_user_allowed_features(db, current_user)
+    return {
+        "user_id": current_user.id,
+        "user_email": current_user.email,
+        "role": current_user.role,
+        "allowed_features": allowed,
+        "catalog": FEATURE_CATALOG,
+    }
+
+
+@router.get("/api/permissions/matrix")
+def get_feature_permissions_matrix(
+    current_user: User = Depends(require_roles("Admin")),
+    db: Session = Depends(get_db),
+):
+    state = get_or_create_feature_config(db, current_user.org_id)
+    users = (
+        db.query(User)
+        .filter(User.org_id == current_user.org_id, User.is_active == True)
+        .order_by(User.id.asc())
+        .all()
+    )
+    return {
+        "catalog": FEATURE_CATALOG,
+        "roles": ["Admin", "HR", "Manager", "Employee"],
+        "role_matrix": state["role_matrix"],
+        "user_overrides": state["user_overrides"],
+        "users": [
+            {"id": u.id, "name": u.name, "email": u.email, "role": u.role, "department": u.department or "Operations"}
+            for u in users
+        ],
+    }
+
+
+@router.put("/api/permissions/matrix")
+async def update_feature_permissions_matrix(
+    payload: FeatureMatrixUpdateRequest,
+    current_user: User = Depends(require_roles("Admin")),
+    db: Session = Depends(get_db),
+):
+    state = get_or_create_feature_config(db, current_user.org_id)
+    cfg = state["record"]
+    old_matrix = state["role_matrix"]
+    old_overrides = state["user_overrides"]
+
+    if payload.reset_defaults:
+        new_matrix = build_default_role_matrix()
+        new_overrides: Dict[str, Dict[str, bool]] = {}
+    else:
+        new_matrix = normalize_role_matrix(payload.role_matrix if payload.role_matrix is not None else old_matrix)
+        new_overrides = normalize_user_overrides(payload.user_overrides if payload.user_overrides is not None else old_overrides)
+
+    cfg.role_matrix_json = json.dumps(new_matrix)
+    cfg.user_overrides_json = json.dumps(new_overrides)
+    cfg.updated_by = current_user.id
+    db.commit()
+    db.refresh(cfg)
+
+    # Record clear Audit Trail entries for every changed role or user override
+    change_logs = []
+    if payload.reset_defaults:
+        change_logs.append(f"Admin {current_user.name} reset feature visibility matrix to role defaults.")
+    else:
+        for role_name in ("Admin", "HR", "Manager", "Employee"):
+            old_r = old_matrix.get(role_name, {})
+            new_r = new_matrix.get(role_name, {})
+            for fkey, new_val in new_r.items():
+                if bool(old_r.get(fkey)) != bool(new_val):
+                    label = FEATURE_LABEL_MAP.get(fkey, fkey)
+                    verb = "enabled" if new_val else "disabled"
+                    change_logs.append(
+                        f"Admin {current_user.name} updated feature visibility for [{role_name}]: {verb} [{label}]"
+                    )
+
+        all_emails = set(old_overrides.keys()) | set(new_overrides.keys())
+        for em in sorted(all_emails):
+            o_map = old_overrides.get(em, {})
+            n_map = new_overrides.get(em, {})
+            for fkey in set(o_map.keys()) | set(n_map.keys()):
+                if o_map.get(fkey) != n_map.get(fkey):
+                    label = FEATURE_LABEL_MAP.get(fkey, fkey)
+                    if fkey not in n_map:
+                        state_desc = "reset to Inherit from Role"
+                    elif n_map[fkey]:
+                        state_desc = "Force Show"
+                    else:
+                        state_desc = "Force Hide"
+                    change_logs.append(
+                        f"Admin {current_user.name} updated user override for [{em}]: [{label}] -> {state_desc}"
+                    )
+
+    if not change_logs:
+        change_logs.append(f"Admin {current_user.name} saved feature visibility configuration.")
+
+    for detail_line in change_logs[:12]:
+        await record_audit_and_broadcast(
+            db=db,
+            user=current_user,
+            action="FEATURE_VISIBILITY_UPDATED",
+            resource_type="feature_permissions",
+            resource_id=str(cfg.id),
+            details=detail_line,
+            old_values={"role_matrix": old_matrix, "user_overrides": old_overrides},
+            new_values={"role_matrix": new_matrix, "user_overrides": new_overrides},
+            ws_event_type="PERMISSIONS_UPDATED",
+            ws_payload={"org_id": current_user.org_id},
+        )
+
+    users = (
+        db.query(User)
+        .filter(User.org_id == current_user.org_id, User.is_active == True)
+        .order_by(User.id.asc())
+        .all()
+    )
+    return {
+        "catalog": FEATURE_CATALOG,
+        "roles": ["Admin", "HR", "Manager", "Employee"],
+        "role_matrix": new_matrix,
+        "user_overrides": new_overrides,
+        "users": [
+            {"id": u.id, "name": u.name, "email": u.email, "role": u.role, "department": u.department or "Operations"}
+            for u in users
+        ],
     }

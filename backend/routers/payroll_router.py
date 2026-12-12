@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.auth import get_current_user, require_roles
+from backend.permissions import require_feature
 from backend.database import get_db
 from backend.models import EmployeeCompensationProfile, Organization, PayrollBatchRun, PayrollRecord, User
 from backend.services.audit_service import create_notification, record_audit_and_broadcast
@@ -312,7 +313,7 @@ def _load_org_and_profiles(db: Session, org_id: int):
 @router.get("/api/payroll/my")
 def get_my_payslips(
     pay_month: Optional[str] = Query(None),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_feature("payroll")),
     db: Session = Depends(get_db),
 ):
     query = db.query(PayrollRecord).filter(
@@ -329,6 +330,7 @@ def get_my_payslips(
 @router.get("/api/payroll/employees")
 def list_payroll_employees(
     current_user: User = Depends(require_roles("Admin", "HR")),
+    _: User = Depends(require_feature("payroll")),
     db: Session = Depends(get_db),
 ):
     users = (
@@ -402,6 +404,7 @@ def list_org_payroll(
     user_id: Optional[int] = Query(None),
     pay_month: Optional[str] = Query(None),
     current_user: User = Depends(require_roles("Admin", "HR")),
+    _: User = Depends(require_feature("payroll")),
     db: Session = Depends(get_db),
 ):
     query = db.query(PayrollRecord).filter(PayrollRecord.org_id == current_user.org_id)
@@ -607,6 +610,7 @@ def _serialize_batch(b: PayrollBatchRun) -> dict:
 @router.get("/api/payroll/batches")
 def list_payroll_batches(
     current_user: User = Depends(require_roles("Admin", "HR")),
+    _: User = Depends(require_feature("payroll")),
     db: Session = Depends(get_db),
 ):
     rows = (
@@ -622,6 +626,7 @@ def list_payroll_batches(
 async def run_batch_payroll(
     payload: BatchRunRequest,
     current_user: User = Depends(require_roles("Admin", "HR")),
+    _: User = Depends(require_feature("payroll")),
     db: Session = Depends(get_db),
 ):
     pm = payload.pay_month.strip()
@@ -939,7 +944,7 @@ def export_statutory_ecr_csv(
 @router.post("/api/payroll/tax-regime/simulate")
 async def simulate_or_save_tax_regime(
     payload: TaxRegimeSimulateRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_feature("payroll")),
     db: Session = Depends(get_db),
 ):
     target_uid = payload.user_id or current_user.id
@@ -1324,7 +1329,7 @@ async def update_payroll_record(
 @router.get("/api/payroll/{record_id}/pdf")
 def download_payslip_pdf(
     record_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_feature("payroll")),
     db: Session = Depends(get_db),
 ):
     rec = db.query(PayrollRecord).filter(PayrollRecord.id == record_id, PayrollRecord.org_id == current_user.org_id).first()

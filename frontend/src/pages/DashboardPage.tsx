@@ -37,6 +37,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../context/PermissionsContext';
 import { useTheme } from '../context/ThemeContext';
 import { useWebSocket } from '../hooks/useWebSocket';
 import { useLayout } from '../components/ui/LayoutContext';
@@ -67,6 +68,7 @@ const TREND_SUBTITLES: Record<TimeframeOption, string> = {
 
 export const DashboardPage: React.FC = () => {
   const { user, token } = useAuth();
+  const { hasFeature } = usePermissions();
   const { theme } = useTheme();
   const { openCreateModal } = useLayout();
   const { searchQuery, timeframe, registerExport } = useWorkspaceControls();
@@ -501,20 +503,30 @@ export const DashboardPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {(isExecutive || isHR) && (
-            <Button variant="primary" size="sm" onClick={() => openCreateModal(isHR ? 'user' : 'task')}>
+          {isHR && hasFeature('admin_access_control') && (
+            <Button variant="primary" size="sm" onClick={() => openCreateModal('user')}>
               <Plus size={14} />
-              <span>{isHR ? 'Add Employee' : 'New Task'}</span>
+              <span>Add Employee</span>
             </Button>
           )}
-          <Button variant="secondary" size="sm" onClick={() => navigate('/assistant')}>
-            <Bot size={14} className="text-teal-600" />
-            <span>AI Assistant</span>
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => navigate('/leaves')}>
-            <Calendar size={14} className="text-text-muted" />
-            <span>Apply Leave</span>
-          </Button>
+          {isExecutive && hasFeature('tasks') && (
+            <Button variant="primary" size="sm" onClick={() => openCreateModal('task')}>
+              <Plus size={14} />
+              <span>New Task</span>
+            </Button>
+          )}
+          {hasFeature('ai_assistant') && (
+            <Button variant="secondary" size="sm" onClick={() => navigate('/assistant')}>
+              <Bot size={14} className="text-teal-600" />
+              <span>AI Assistant</span>
+            </Button>
+          )}
+          {hasFeature('leave_management') && (
+            <Button variant="secondary" size="sm" onClick={() => navigate('/leaves')}>
+              <Calendar size={14} className="text-text-muted" />
+              <span>Apply Leave</span>
+            </Button>
+          )}
           <Button
             variant="secondary"
             size="sm"
@@ -529,183 +541,203 @@ export const DashboardPage: React.FC = () => {
 
       {error && <ErrorBanner message={error} onRetry={fetchSummary} />}
 
-      {/* 1. Primary 4 Clickable KPI Cards */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card
-          onClick={() => navigate('/tasks')}
-          className="p-5 space-y-2.5 group"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-text-muted">Total Tasks</span>
-            <div className="w-8 h-8 rounded-lg bg-teal-500/10 text-teal-700 dark:text-teal-400 flex items-center justify-center">
-              <ListChecks size={16} strokeWidth={1.75} />
-            </div>
-          </div>
-          {isLoading && !summary ? (
-            <SkeletonBlock className="h-8 w-16" />
-          ) : (
-            <div className="text-3xl font-bold font-mono tabular-nums text-text-primary">
-              {totalTasksCount}
-            </div>
-          )}
-          <div className="flex items-center justify-between text-[11px] text-text-muted pt-1">
-            <span>Organization backlog</span>
-            <span className="inline-flex items-center gap-0.5 text-teal-600 font-medium group-hover:underline">
-              View all <ArrowUpRight size={12} />
-            </span>
-          </div>
-        </Card>
+      {/* 1. Primary Clickable KPI Cards */}
+      {(hasFeature('tasks') || hasFeature('projects')) && (
+        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {hasFeature('tasks') && (
+            <>
+              <Card
+                onClick={() => navigate('/tasks')}
+                className="p-5 space-y-2.5 group"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-text-muted">Total Tasks</span>
+                  <div className="w-8 h-8 rounded-lg bg-teal-500/10 text-teal-700 dark:text-teal-400 flex items-center justify-center">
+                    <ListChecks size={16} strokeWidth={1.75} />
+                  </div>
+                </div>
+                {isLoading && !summary ? (
+                  <SkeletonBlock className="h-8 w-16" />
+                ) : (
+                  <div className="text-3xl font-bold font-mono tabular-nums text-text-primary">
+                    {totalTasksCount}
+                  </div>
+                )}
+                <div className="flex items-center justify-between text-[11px] text-text-muted pt-1">
+                  <span>Organization backlog</span>
+                  <span className="inline-flex items-center gap-0.5 text-teal-600 font-medium group-hover:underline">
+                    View all <ArrowUpRight size={12} />
+                  </span>
+                </div>
+              </Card>
 
-        <Card
-          onClick={() => navigate('/tasks?status=Done')}
-          className="p-5 space-y-2.5 group"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-text-muted">Completed Tasks</span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-              <CheckCircle2 size={16} strokeWidth={1.75} />
-            </div>
-          </div>
-          {isLoading && !summary ? (
-            <SkeletonBlock className="h-8 w-16" />
-          ) : (
-            <div className="text-3xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
-              {computedKpis.completed}
-            </div>
-          )}
-          <div className="flex items-center justify-between text-[11px] text-text-muted pt-1">
-            <span>
-              {totalTasksCount > 0
-                ? `${Math.round((computedKpis.completed / totalTasksCount) * 100)}% completion rate`
-                : 'Validated deliverables'}
-            </span>
-            <span className="inline-flex items-center gap-0.5 text-emerald-600 font-medium group-hover:underline">
-              Filter Done <ArrowUpRight size={12} />
-            </span>
-          </div>
-        </Card>
+              <Card
+                onClick={() => navigate('/tasks?status=Done')}
+                className="p-5 space-y-2.5 group"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-text-muted">Completed Tasks</span>
+                  <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                    <CheckCircle2 size={16} strokeWidth={1.75} />
+                  </div>
+                </div>
+                {isLoading && !summary ? (
+                  <SkeletonBlock className="h-8 w-16" />
+                ) : (
+                  <div className="text-3xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+                    {computedKpis.completed}
+                  </div>
+                )}
+                <div className="flex items-center justify-between text-[11px] text-text-muted pt-1">
+                  <span>
+                    {totalTasksCount > 0
+                      ? `${Math.round((computedKpis.completed / totalTasksCount) * 100)}% completion rate`
+                      : 'Validated deliverables'}
+                  </span>
+                  <span className="inline-flex items-center gap-0.5 text-emerald-600 font-medium group-hover:underline">
+                    Filter Done <ArrowUpRight size={12} />
+                  </span>
+                </div>
+              </Card>
 
-        <Card
-          onClick={() => navigate('/tasks?overdue=true')}
-          className="p-5 space-y-2.5 group"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-text-muted">Overdue Tasks</span>
-            <div
-              className={`w-8 h-8 rounded-lg flex items-center justify-center ${
-                computedKpis.overdue > 0
-                  ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
-                  : 'bg-subtle text-text-muted'
-              }`}
+              <Card
+                onClick={() => navigate('/tasks?overdue=true')}
+                className="p-5 space-y-2.5 group"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-text-muted">Overdue Tasks</span>
+                  <div
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+                      computedKpis.overdue > 0
+                        ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                        : 'bg-subtle text-text-muted'
+                    }`}
+                  >
+                    <AlertTriangle size={16} strokeWidth={1.75} />
+                  </div>
+                </div>
+                {isLoading && !summary ? (
+                  <SkeletonBlock className="h-8 w-16" />
+                ) : (
+                  <div
+                    className={`text-3xl font-bold font-mono tabular-nums ${
+                      computedKpis.overdue > 0
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : 'text-text-primary'
+                    }`}
+                  >
+                    {computedKpis.overdue}
+                  </div>
+                )}
+                <div className="flex items-center justify-between text-[11px] text-text-muted pt-1">
+                  <span>{computedKpis.overdue > 0 ? 'Needs immediate triage' : 'Zero overdue items'}</span>
+                  <span className="inline-flex items-center gap-0.5 text-rose-600 font-medium group-hover:underline">
+                    Inspect <ArrowUpRight size={12} />
+                  </span>
+                </div>
+              </Card>
+            </>
+          )}
+
+          {hasFeature('projects') && (
+            <Card
+              onClick={() => navigate('/projects?status=In%20Progress')}
+              className="p-5 space-y-2.5 group"
             >
-              <AlertTriangle size={16} strokeWidth={1.75} />
-            </div>
-          </div>
-          {isLoading && !summary ? (
-            <SkeletonBlock className="h-8 w-16" />
-          ) : (
-            <div
-              className={`text-3xl font-bold font-mono tabular-nums ${
-                computedKpis.overdue > 0
-                  ? 'text-rose-600 dark:text-rose-400'
-                  : 'text-text-primary'
-              }`}
-            >
-              {computedKpis.overdue}
-            </div>
-          )}
-          <div className="flex items-center justify-between text-[11px] text-text-muted pt-1">
-            <span>{computedKpis.overdue > 0 ? 'Needs immediate triage' : 'Zero overdue items'}</span>
-            <span className="inline-flex items-center gap-0.5 text-rose-600 font-medium group-hover:underline">
-              Inspect <ArrowUpRight size={12} />
-            </span>
-          </div>
-        </Card>
-
-        <Card
-          onClick={() => navigate('/projects?status=In%20Progress')}
-          className="p-5 space-y-2.5 group"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-text-muted">Active Projects</span>
-            <div className="w-8 h-8 rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center">
-              <Layers size={16} strokeWidth={1.75} />
-            </div>
-          </div>
-          {isLoading && !summary ? (
-            <SkeletonBlock className="h-8 w-16" />
-          ) : (
-            <div className="text-3xl font-bold font-mono tabular-nums text-text-primary">
-              {computedKpis.activeProjects}
-            </div>
-          )}
-          <div className="flex items-center justify-between text-[11px] text-text-muted pt-1">
-            <span>{summary?.pending_approvals ?? 0} pending approvals</span>
-            <span className="inline-flex items-center gap-0.5 text-sky-600 font-medium group-hover:underline">
-              Open Projects <ArrowUpRight size={12} />
-            </span>
-          </div>
-        </Card>
-      </section>
-
-      {/* Role-Specific Strip for HR or Employee */}
-      {isHR && summary?.my_summary && (
-        <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <Card onClick={() => navigate('/team')} className="p-4 flex items-center justify-between">
-            <div>
-              <div className="text-xs text-text-muted">Active Employees</div>
-              <div className="text-2xl font-bold font-mono mt-1">{summary.my_summary.total_employees}</div>
-            </div>
-            <Users size={20} className="text-teal-600" />
-          </Card>
-          <Card onClick={() => navigate('/approvals')} className="p-4 flex items-center justify-between">
-            <div>
-              <div className="text-xs text-text-muted">Pending Leave Requests</div>
-              <div className="text-2xl font-bold font-mono text-amber-600 mt-1">
-                {summary.my_summary.hr_pending_leaves}
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-text-muted">Active Projects</span>
+                <div className="w-8 h-8 rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center">
+                  <Layers size={16} strokeWidth={1.75} />
+                </div>
               </div>
-            </div>
-            <ClipboardCheck size={20} className="text-amber-600" />
-          </Card>
-          <Card onClick={() => navigate('/payroll')} className="p-4 flex items-center justify-between">
-            <div>
-              <div className="text-xs text-text-muted">Payroll & Approved Leaves</div>
-              <div className="text-sm font-semibold text-text-primary mt-1">
-                {summary.my_summary.hr_approved_leaves} Approved • Manage Payroll →
+              {isLoading && !summary ? (
+                <SkeletonBlock className="h-8 w-16" />
+              ) : (
+                <div className="text-3xl font-bold font-mono tabular-nums text-text-primary">
+                  {computedKpis.activeProjects}
+                </div>
+              )}
+              <div className="flex items-center justify-between text-[11px] text-text-muted pt-1">
+                <span>{summary?.pending_approvals ?? 0} pending approvals</span>
+                <span className="inline-flex items-center gap-0.5 text-sky-600 font-medium group-hover:underline">
+                  Open Projects <ArrowUpRight size={12} />
+                </span>
               </div>
-            </div>
-            <Wallet size={20} className="text-emerald-600" />
-          </Card>
+            </Card>
+          )}
         </section>
       )}
 
-      {user?.role === 'Employee' && summary?.my_summary && (
+      {/* Role-Specific Strip for HR or Employee */}
+      {isHR && summary?.my_summary && (hasFeature('team_management') || hasFeature('approvals') || hasFeature('payroll')) && (
         <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <Card onClick={() => navigate('/workspace')} className="p-4 flex items-center justify-between">
-            <div>
-              <div className="text-xs text-text-muted">My Open Workload</div>
-              <div className="text-2xl font-bold font-mono mt-1">{summary.my_summary.my_open_hours}h</div>
-            </div>
-            <Clock size={20} className="text-teal-600" />
-          </Card>
-          <Card onClick={() => navigate('/leaves')} className="p-4 flex items-center justify-between">
-            <div>
-              <div className="text-xs text-text-muted">Available Leave Balance</div>
-              <div className="text-2xl font-bold font-mono text-emerald-600 mt-1">
-                {summary.my_summary.my_leave_remaining}d
+          {hasFeature('team_management') && (
+            <Card onClick={() => navigate('/team')} className="p-4 flex items-center justify-between">
+              <div>
+                <div className="text-xs text-text-muted">Active Employees</div>
+                <div className="text-2xl font-bold font-mono mt-1">{summary.my_summary.total_employees}</div>
               </div>
-            </div>
-            <Calendar size={20} className="text-emerald-600" />
-          </Card>
-          <Card onClick={() => navigate('/payroll')} className="p-4 flex items-center justify-between">
-            <div>
-              <div className="text-xs text-text-muted">Latest Payslip</div>
-              <div className="text-sm font-semibold text-text-primary mt-1 font-mono">
-                {summary.my_summary.latest_payslip_month || 'N/A'} ({summary.my_summary.latest_payslip_status || 'View'})
+              <Users size={20} className="text-teal-600" />
+            </Card>
+          )}
+          {hasFeature('approvals') && (
+            <Card onClick={() => navigate('/approvals')} className="p-4 flex items-center justify-between">
+              <div>
+                <div className="text-xs text-text-muted">Pending Leave Requests</div>
+                <div className="text-2xl font-bold font-mono text-amber-600 mt-1">
+                  {summary.my_summary.hr_pending_leaves}
+                </div>
               </div>
-            </div>
-            <Wallet size={20} className="text-sky-600" />
-          </Card>
+              <ClipboardCheck size={20} className="text-amber-600" />
+            </Card>
+          )}
+          {hasFeature('payroll') && (
+            <Card onClick={() => navigate('/payroll')} className="p-4 flex items-center justify-between">
+              <div>
+                <div className="text-xs text-text-muted">Payroll & Approved Leaves</div>
+                <div className="text-sm font-semibold text-text-primary mt-1">
+                  {summary.my_summary.hr_approved_leaves} Approved • Manage Payroll →
+                </div>
+              </div>
+              <Wallet size={20} className="text-emerald-600" />
+            </Card>
+          )}
+        </section>
+      )}
+
+      {user?.role === 'Employee' && summary?.my_summary && (hasFeature('my_workspace') || hasFeature('leave_management') || hasFeature('payroll')) && (
+        <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {hasFeature('my_workspace') && (
+            <Card onClick={() => navigate('/workspace')} className="p-4 flex items-center justify-between">
+              <div>
+                <div className="text-xs text-text-muted">My Open Workload</div>
+                <div className="text-2xl font-bold font-mono mt-1">{summary.my_summary.my_open_hours}h</div>
+              </div>
+              <Clock size={20} className="text-teal-600" />
+            </Card>
+          )}
+          {hasFeature('leave_management') && (
+            <Card onClick={() => navigate('/leaves')} className="p-4 flex items-center justify-between">
+              <div>
+                <div className="text-xs text-text-muted">Available Leave Balance</div>
+                <div className="text-2xl font-bold font-mono text-emerald-600 mt-1">
+                  {summary.my_summary.my_leave_remaining}d
+                </div>
+              </div>
+              <Calendar size={20} className="text-emerald-600" />
+            </Card>
+          )}
+          {hasFeature('payroll') && (
+            <Card onClick={() => navigate('/payroll')} className="p-4 flex items-center justify-between">
+              <div>
+                <div className="text-xs text-text-muted">Latest Payslip</div>
+                <div className="text-sm font-semibold text-text-primary mt-1 font-mono">
+                  {summary.my_summary.latest_payslip_month || 'N/A'} ({summary.my_summary.latest_payslip_status || 'View'})
+                </div>
+              </div>
+              <Wallet size={20} className="text-sky-600" />
+            </Card>
+          )}
         </section>
       )}
 
@@ -857,13 +889,15 @@ export const DashboardPage: React.FC = () => {
               </h3>
               <p className="text-[11px] text-text-muted mt-0.5">Completion rate & active capacity</p>
             </div>
-            <button
-              type="button"
-              onClick={() => navigate('/departments')}
-              className="text-[11px] font-medium text-teal-600 hover:underline cursor-pointer"
-            >
-              Manage →
-            </button>
+            {hasFeature('departments') && (
+              <button
+                type="button"
+                onClick={() => navigate('/departments')}
+                className="text-[11px] font-medium text-teal-600 hover:underline cursor-pointer"
+              >
+                Manage →
+              </button>
+            )}
           </div>
 
           <div className="space-y-3">
@@ -899,13 +933,15 @@ export const DashboardPage: React.FC = () => {
             <h3 className="text-xs font-semibold text-text-primary uppercase tracking-wider">
               Project Health
             </h3>
-            <button
-              type="button"
-              onClick={() => navigate('/projects')}
-              className="text-[11px] font-medium text-teal-600 hover:underline cursor-pointer"
-            >
-              All Projects →
-            </button>
+            {hasFeature('projects') && (
+              <button
+                type="button"
+                onClick={() => navigate('/projects')}
+                className="text-[11px] font-medium text-teal-600 hover:underline cursor-pointer"
+              >
+                All Projects →
+              </button>
+            )}
           </div>
           <div className="space-y-3">
             {filteredProjectHealth.map((proj) => (
@@ -996,13 +1032,15 @@ export const DashboardPage: React.FC = () => {
             <h3 className="text-xs font-semibold text-text-primary uppercase tracking-wider">
               Upcoming & Activity
             </h3>
-            <button
-              type="button"
-              onClick={() => navigate('/calendar')}
-              className="text-[11px] font-medium text-teal-600 hover:underline cursor-pointer"
-            >
-              Calendar →
-            </button>
+            {hasFeature('calendar') && (
+              <button
+                type="button"
+                onClick={() => navigate('/calendar')}
+                className="text-[11px] font-medium text-teal-600 hover:underline cursor-pointer"
+              >
+                Calendar →
+              </button>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -1027,7 +1065,7 @@ export const DashboardPage: React.FC = () => {
               <span className="flex items-center gap-1">
                 <Activity size={12} /> Recent Activity
               </span>
-              {isExecutive && (
+              {hasFeature('audit_trail') && (
                 <button type="button" onClick={() => navigate('/audit')} className="text-teal-600 hover:underline cursor-pointer">
                   Audit Trail →
                 </button>

@@ -23,14 +23,14 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../context/PermissionsContext';
 import { useLayout } from './ui/LayoutContext';
-import { Role } from '../types';
 
 interface NavItem {
   name: string;
   path: string;
   icon: LucideIcon;
-  allowedRoles: Role[];
+  featureKey?: string;
 }
 
 interface NavSection {
@@ -46,66 +46,66 @@ export const NAV_SECTIONS: NavSection[] = [
         name: 'Overview',
         path: '/',
         icon: LayoutDashboard,
-        allowedRoles: ['Admin', 'Manager', 'HR', 'Employee'],
+        featureKey: 'overview',
       },
       {
         name: 'My Workspace',
         path: '/workspace',
         icon: UserCircle,
-        allowedRoles: ['Admin', 'Manager', 'HR', 'Employee'],
+        featureKey: 'my_workspace',
       },
       {
         name: 'Projects',
         path: '/projects',
         icon: FolderKanban,
-        allowedRoles: ['Admin', 'Manager', 'HR', 'Employee'],
+        featureKey: 'projects',
       },
       {
         name: 'Tasks',
         path: '/tasks',
         icon: CheckSquare,
-        allowedRoles: ['Admin', 'Manager', 'HR', 'Employee'],
+        featureKey: 'tasks',
       },
       {
         name: 'Calendar',
         path: '/calendar',
         icon: CalendarDays,
-        allowedRoles: ['Admin', 'Manager', 'HR', 'Employee'],
+        featureKey: 'calendar',
       },
     ],
   },
   {
-    title: 'INTELLIGENCE',
+    title: 'INTELLIGENCE & AI',
     items: [
       {
         name: 'SmartCorp AI Assistant',
         path: '/assistant',
         icon: Bot,
-        allowedRoles: ['Admin', 'Manager', 'HR', 'Employee'],
+        featureKey: 'ai_assistant',
       },
       {
         name: 'Company Brain',
         path: '/knowledge',
         icon: BrainCircuit,
-        allowedRoles: ['Admin', 'Manager', 'HR', 'Employee'],
+        featureKey: 'company_brain',
       },
       {
         name: 'Data Analyst',
         path: '/data-analyst',
         icon: BarChart3,
-        allowedRoles: ['Admin', 'Manager', 'HR', 'Employee'],
+        featureKey: 'data_analyst',
       },
       {
         name: 'Meeting Intelligence',
         path: '/meetings',
         icon: FileAudio,
-        allowedRoles: ['Admin', 'Manager'],
+        featureKey: 'meeting_intelligence',
       },
       {
         name: 'Project Intelligence',
         path: '/project-intelligence',
         icon: Activity,
-        allowedRoles: ['Admin', 'Manager'],
+        featureKey: 'project_intelligence',
       },
     ],
   },
@@ -116,54 +116,53 @@ export const NAV_SECTIONS: NavSection[] = [
         name: 'Team Management',
         path: '/team',
         icon: Users,
-        allowedRoles: ['Admin', 'Manager', 'HR', 'Employee'],
+        featureKey: 'team_management',
       },
       {
         name: 'Departments',
         path: '/departments',
         icon: Building2,
-        allowedRoles: ['Admin', 'Manager', 'HR', 'Employee'],
+        featureKey: 'departments',
       },
       {
         name: 'Approvals',
         path: '/approvals',
         icon: ClipboardCheck,
-        allowedRoles: ['Admin', 'Manager', 'HR'],
+        featureKey: 'approvals',
       },
       {
         name: 'Leave Management',
         path: '/leaves',
         icon: CalendarCheck2,
-        allowedRoles: ['Admin', 'Manager', 'HR', 'Employee'],
+        featureKey: 'leave_management',
       },
       {
         name: 'Payroll',
         path: '/payroll',
         icon: Wallet,
-        allowedRoles: ['Admin', 'Manager', 'HR', 'Employee'],
+        featureKey: 'payroll',
       },
     ],
   },
   {
-    title: 'ADMINISTRATION',
+    title: 'GOVERNANCE & ADMIN',
     items: [
       {
         name: 'Audit Trail',
         path: '/audit',
         icon: ShieldCheck,
-        allowedRoles: ['Admin', 'Manager'],
+        featureKey: 'audit_trail',
       },
       {
         name: 'User Management',
         path: '/users',
         icon: UserCog,
-        allowedRoles: ['Admin', 'HR'],
+        featureKey: 'admin_access_control',
       },
       {
         name: 'Settings',
         path: '/settings',
         icon: Settings,
-        allowedRoles: ['Admin', 'Manager', 'HR', 'Employee'],
       },
     ],
   },
@@ -171,6 +170,7 @@ export const NAV_SECTIONS: NavSection[] = [
 
 export const Sidebar: React.FC = () => {
   const { user } = useAuth();
+  const { hasFeature } = usePermissions();
   const { mobileSidebarOpen, closeMobileSidebar, sidebarCollapsed } = useLayout();
 
   if (!user) return null;
@@ -220,7 +220,7 @@ export const Sidebar: React.FC = () => {
           <div className="space-y-5 pb-4">
           {NAV_SECTIONS.map((section) => {
             const visibleItems = section.items.filter((item) =>
-              item.allowedRoles.includes(user.role)
+              item.featureKey ? hasFeature(item.featureKey) : true
             );
             if (visibleItems.length === 0) return null;
 

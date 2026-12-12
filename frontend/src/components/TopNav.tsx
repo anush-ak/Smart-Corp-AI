@@ -17,6 +17,7 @@ import {
   CheckCheck,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../context/PermissionsContext';
 import { useTheme } from '../context/ThemeContext';
 import { useLayout } from './ui/LayoutContext';
 import { useWebSocket } from '../hooks/useWebSocket';
@@ -49,6 +50,7 @@ const ROUTE_BREADCRUMBS: Record<string, { group: string; label: string }> = {
 
 export const TopNav: React.FC = () => {
   const { user, token, logout } = useAuth();
+  const { hasFeature } = usePermissions();
   const { theme, toggleTheme } = useTheme();
   const { toggleMobileSidebar, sidebarCollapsed, toggleSidebarCollapsed, openCreateModal } = useLayout();
   const location = useLocation();
@@ -65,7 +67,9 @@ export const TopNav: React.FC = () => {
   const [helpOpen, setHelpOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
 
-  const canCreate = user?.role === 'Admin' || user?.role === 'Manager' || user?.role === 'HR';
+  const canCreate =
+    (user?.role === 'Admin' || user?.role === 'Manager' || user?.role === 'HR') &&
+    (hasFeature('tasks') || hasFeature('projects') || hasFeature('admin_access_control'));
   const crumb = ROUTE_BREADCRUMBS[location.pathname] || { group: 'Workspace', label: 'Page' };
 
   const fetchNotifications = useCallback(async () => {

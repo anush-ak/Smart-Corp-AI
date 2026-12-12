@@ -2,16 +2,16 @@ import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { PermissionsProvider, usePermissions } from './context/PermissionsContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { WorkspaceControlsProvider } from './context/WorkspaceControlsContext';
-import { LayoutProvider } from './components/ui/LayoutContext';
+import { LayoutProvider, useLayout } from './components/ui/LayoutContext';
 import { Sidebar } from './components/Sidebar';
 import { TopNav } from './components/TopNav';
 import { GlobalControlsBar } from './components/GlobalControlsBar';
 import { AdminCreateModal } from './components/AdminCreateModal';
 import { ToastViewport } from './components/ui/Primitives';
 import { LoginPage } from './pages/LoginPage';
-import { Role } from './types';
 
 const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
 const MyWorkspacePage = lazy(() => import('./pages/MyWorkspacePage').then((m) => ({ default: m.MyWorkspacePage })));
@@ -78,13 +78,34 @@ const ProtectedLayout: React.FC = () => {
   );
 };
 
-const RoleRoute: React.FC<{ allowedRoles: Role[]; children: React.ReactNode }> = ({
-  allowedRoles,
-  children,
-}) => {
-  const { user } = useAuth();
-  if (!user || !allowedRoles.includes(user.role)) {
-    return <Navigate to="/" replace />;
+const ProtectedFeatureRoute: React.FC<{
+  featureKey: string;
+  children: React.ReactNode;
+}> = ({ featureKey, children }) => {
+  const { hasFeature, isLoaded } = usePermissions();
+  const { pushToast } = useLayout();
+  const warnedRef = React.useRef<string | null>(null);
+
+  const allowed = isLoaded ? hasFeature(featureKey) : true;
+
+  React.useEffect(() => {
+    if (isLoaded && !allowed && warnedRef.current !== featureKey) {
+      warnedRef.current = featureKey;
+      pushToast({
+        tone: 'error',
+        title: 'Module Restricted',
+        message: 'This module is disabled for your role by the Workspace Admin',
+      });
+    } else if (allowed) {
+      warnedRef.current = null;
+    }
+  }, [isLoaded, allowed, featureKey, pushToast]);
+
+  if (!isLoaded) {
+    return <RouteFallback />;
+  }
+  if (!allowed) {
+    return <Navigate to="/overview" replace />;
   }
   return <>{children}</>;
 };
@@ -93,80 +114,167 @@ export const App: React.FC = () => {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <BrowserRouter>
-          <Routes>
-            <Route path="/login" element={<LoginPage />} />
+        <PermissionsProvider>
+          <BrowserRouter>
+            <Routes>
+              <Route path="/login" element={<LoginPage />} />
 
-            <Route element={<ProtectedLayout />}>
-              {/* Workspace */}
-              <Route path="/" element={<DashboardPage />} />
-              <Route path="/dashboard" element={<DashboardPage />} />
-              <Route path="/workspace" element={<MyWorkspacePage />} />
-              <Route path="/projects" element={<ProjectsPage />} />
-              <Route path="/tasks" element={<TaskBoardPage />} />
-              <Route path="/calendar" element={<SmartCalendarPage />} />
+              <Route element={<ProtectedLayout />}>
+                {/* Workspace */}
+                <Route path="/" element={<DashboardPage />} />
+                <Route path="/overview" element={<DashboardPage />} />
+                <Route path="/dashboard" element={<DashboardPage />} />
+                <Route
+                  path="/workspace"
+                  element={
+                    <ProtectedFeatureRoute featureKey="my_workspace">
+                      <MyWorkspacePage />
+                    </ProtectedFeatureRoute>
+                  }
+                />
+                <Route
+                  path="/projects"
+                  element={
+                    <ProtectedFeatureRoute featureKey="projects">
+                      <ProjectsPage />
+                    </ProtectedFeatureRoute>
+                  }
+                />
+                <Route
+                  path="/tasks"
+                  element={
+                    <ProtectedFeatureRoute featureKey="tasks">
+                      <TaskBoardPage />
+                    </ProtectedFeatureRoute>
+                  }
+                />
+                <Route
+                  path="/calendar"
+                  element={
+                    <ProtectedFeatureRoute featureKey="calendar">
+                      <SmartCalendarPage />
+                    </ProtectedFeatureRoute>
+                  }
+                />
 
-              {/* Intelligence */}
-              <Route path="/assistant" element={<AssistantPage />} />
-              <Route path="/knowledge" element={<KnowledgeChatPage />} />
-              <Route path="/company-brain" element={<Navigate to="/knowledge" replace />} />
-              <Route path="/data-analyst" element={<DataAnalystPage />} />
-              <Route
-                path="/meetings"
-                element={
-                  <RoleRoute allowedRoles={['Admin', 'Manager']}>
-                    <MeetingConverterPage />
-                  </RoleRoute>
-                }
-              />
-              <Route
-                path="/project-intelligence"
-                element={
-                  <RoleRoute allowedRoles={['Admin', 'Manager']}>
-                    <ProjectIntelligencePage />
-                  </RoleRoute>
-                }
-              />
-              <Route path="/email-writer" element={<EmailWriterPage />} />
+                {/* Intelligence */}
+                <Route
+                  path="/assistant"
+                  element={
+                    <ProtectedFeatureRoute featureKey="ai_assistant">
+                      <AssistantPage />
+                    </ProtectedFeatureRoute>
+                  }
+                />
+                <Route
+                  path="/knowledge"
+                  element={
+                    <ProtectedFeatureRoute featureKey="company_brain">
+                      <KnowledgeChatPage />
+                    </ProtectedFeatureRoute>
+                  }
+                />
+                <Route path="/company-brain" element={<Navigate to="/knowledge" replace />} />
+                <Route
+                  path="/data-analyst"
+                  element={
+                    <ProtectedFeatureRoute featureKey="data_analyst">
+                      <DataAnalystPage />
+                    </ProtectedFeatureRoute>
+                  }
+                />
+                <Route
+                  path="/meetings"
+                  element={
+                    <ProtectedFeatureRoute featureKey="meeting_intelligence">
+                      <MeetingConverterPage />
+                    </ProtectedFeatureRoute>
+                  }
+                />
+                <Route
+                  path="/project-intelligence"
+                  element={
+                    <ProtectedFeatureRoute featureKey="project_intelligence">
+                      <ProjectIntelligencePage />
+                    </ProtectedFeatureRoute>
+                  }
+                />
+                <Route
+                  path="/email-writer"
+                  element={
+                    <ProtectedFeatureRoute featureKey="ai_assistant">
+                      <EmailWriterPage />
+                    </ProtectedFeatureRoute>
+                  }
+                />
 
-              {/* People & Operations */}
-              <Route path="/team" element={<TeamManagementPage />} />
-              <Route path="/departments" element={<DepartmentsPage />} />
-              <Route
-                path="/approvals"
-                element={
-                  <RoleRoute allowedRoles={['Admin', 'Manager', 'HR']}>
-                    <ApprovalsPage />
-                  </RoleRoute>
-                }
-              />
-              <Route path="/leaves" element={<LeaveManagementPage />} />
-              <Route path="/payroll" element={<PayrollPage />} />
+                {/* People & Operations */}
+                <Route
+                  path="/team"
+                  element={
+                    <ProtectedFeatureRoute featureKey="team_management">
+                      <TeamManagementPage />
+                    </ProtectedFeatureRoute>
+                  }
+                />
+                <Route
+                  path="/departments"
+                  element={
+                    <ProtectedFeatureRoute featureKey="departments">
+                      <DepartmentsPage />
+                    </ProtectedFeatureRoute>
+                  }
+                />
+                <Route
+                  path="/approvals"
+                  element={
+                    <ProtectedFeatureRoute featureKey="approvals">
+                      <ApprovalsPage />
+                    </ProtectedFeatureRoute>
+                  }
+                />
+                <Route
+                  path="/leaves"
+                  element={
+                    <ProtectedFeatureRoute featureKey="leave_management">
+                      <LeaveManagementPage />
+                    </ProtectedFeatureRoute>
+                  }
+                />
+                <Route
+                  path="/payroll"
+                  element={
+                    <ProtectedFeatureRoute featureKey="payroll">
+                      <PayrollPage />
+                    </ProtectedFeatureRoute>
+                  }
+                />
 
-              {/* Administration */}
-              <Route
-                path="/audit"
-                element={
-                  <RoleRoute allowedRoles={['Admin', 'Manager']}>
-                    <AuditTrailPage />
-                  </RoleRoute>
-                }
-              />
-              <Route
-                path="/users"
-                element={
-                  <RoleRoute allowedRoles={['Admin', 'HR']}>
-                    <UserManagementPage />
-                  </RoleRoute>
-                }
-              />
-              <Route path="/settings" element={<SettingsPage />} />
-              <Route path="/profile" element={<SettingsPage />} />
-            </Route>
+                {/* Administration */}
+                <Route
+                  path="/audit"
+                  element={
+                    <ProtectedFeatureRoute featureKey="audit_trail">
+                      <AuditTrailPage />
+                    </ProtectedFeatureRoute>
+                  }
+                />
+                <Route
+                  path="/users"
+                  element={
+                    <ProtectedFeatureRoute featureKey="admin_access_control">
+                      <UserManagementPage />
+                    </ProtectedFeatureRoute>
+                  }
+                />
+                <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/profile" element={<SettingsPage />} />
+              </Route>
 
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </BrowserRouter>
+              <Route path="*" element={<Navigate to="/overview" replace />} />
+            </Routes>
+          </BrowserRouter>
+        </PermissionsProvider>
       </AuthProvider>
     </ThemeProvider>
   );

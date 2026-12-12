@@ -498,6 +498,34 @@ export interface RbacMatrixResponse {
   can_edit: boolean;
 }
 
+export interface FeatureCatalogItem {
+  key: string;
+  label: string;
+  category: 'Workspace' | 'Intelligence & AI' | 'People & Operations' | 'Governance' | string;
+}
+
+export interface FeaturePermissionsMeResponse {
+  user_id: number;
+  user_email: string;
+  role: Role;
+  allowed_features: string[];
+  catalog: FeatureCatalogItem[];
+}
+
+export interface FeaturePermissionsMatrixResponse {
+  catalog: FeatureCatalogItem[];
+  roles: Role[];
+  role_matrix: Record<string, Record<string, boolean>>;
+  user_overrides: Record<string, Record<string, boolean>>;
+  users: Array<{
+    id: number;
+    name: string;
+    email: string;
+    role: Role;
+    department: string;
+  }>;
+}
+
 export interface PayrollEmployeeProfile {
   user_id: number;
   name: string;
