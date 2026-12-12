@@ -80,6 +80,7 @@ def run_safe_migrations():
             ("phone", "VARCHAR(40)"),
             ("bio", "TEXT"),
             ("avatar_filename", "VARCHAR(255)"),
+            ("avatar_url", "TEXT"),
             ("last_login", ts_type),
         ],
         "projects": [

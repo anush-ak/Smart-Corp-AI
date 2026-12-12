@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from backend.auth import get_current_user, require_roles
 from backend.permissions import require_feature
+from backend.routers.users_router import resolve_user_avatar_url
 from backend.database import get_db
 from backend.models import Project, ProjectMilestone, Task, TaskActivity, TaskComment, User
 from backend.services.audit_service import create_notification, record_audit_and_broadcast
@@ -84,7 +85,7 @@ def serialize_project(p: Project, db: Session) -> dict:
                 "name": m.name,
                 "role": m.role,
                 "department": m.department or "Operations",
-                "avatar_url": f"/api/users/{m.id}/avatar" if m.avatar_filename else None,
+                "avatar_url": resolve_user_avatar_url(m),
             }
             for m in members
         ],

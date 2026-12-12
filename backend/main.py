@@ -62,7 +62,7 @@ from backend.services.audit_service import (
     serialize_audit_event,
     create_notification,
 )
-from backend.routers.users_router import router as users_router, serialize_user
+from backend.routers.users_router import router as users_router, serialize_user, resolve_user_avatar_url
 from backend.routers.projects_router import router as projects_router
 from backend.routers.payroll_router import router as payroll_router
 from backend.routers.intelligence_router import router as intelligence_router
@@ -366,7 +366,7 @@ def get_dashboard_summary(
             "full_name": u.name,
             "role": u.role,
             "department": u.department or "Operations",
-            "avatar_url": f"/api/users/{u.id}/avatar" if u.avatar_filename else None,
+            "avatar_url": resolve_user_avatar_url(u),
             "est_hours": round(float(hours), 1),
         })
     team_workload.sort(key=lambda x: x["est_hours"], reverse=True)
@@ -1303,7 +1303,7 @@ def serialize_task(task: Task) -> TaskResponse:
     project_name = task.project.name if task.project else None
     assignee_name = task.assignee.name if task.assignee else "Unassigned"
     assignee_role = task.assignee.role if task.assignee else None
-    assignee_avatar = f"/api/users/{task.assignee.id}/avatar" if (task.assignee and task.assignee.avatar_filename) else None
+    assignee_avatar = resolve_user_avatar_url(task.assignee)
     raw_subtasks = getattr(task, "subtasks_json", None) or "[]"
     try:
         parsed_subtasks = [SubtaskItem(**s) for s in json.loads(raw_subtasks) if isinstance(s, dict)]
@@ -1683,8 +1683,8 @@ def get_team_directory(
             "role": u.role,
             "department": u.department or "Operations",
             "designation": u.designation or u.role,
-            "has_avatar": bool(u.avatar_filename),
-            "avatar_url": f"/api/users/{u.id}/avatar" if u.avatar_filename else None,
+            "has_avatar": bool(resolve_user_avatar_url(u)),
+            "avatar_url": resolve_user_avatar_url(u),
             "est_hours": round(float(active_hours or 0.0), 1),
             "open_tasks": int(open_tasks or 0),
         })

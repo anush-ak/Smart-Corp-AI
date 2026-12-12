@@ -52,6 +52,7 @@ class User(Base):
     phone = Column(String(40), nullable=True)
     bio = Column(Text, nullable=True)
     avatar_filename = Column(String(255), nullable=True)
+    avatar_url = Column(Text, nullable=True)
     last_login = Column(DateTime(timezone=True), nullable=True)
     is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

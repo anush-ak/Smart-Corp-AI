@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import re
@@ -35,7 +36,41 @@ from backend.services.audit_service import create_notification, record_audit_and
 router = APIRouter(tags=["Users, Profiles, Departments & Announcements"])
 
 AVATAR_MAX_BYTES = 2 * 1024 * 1024  # 2 MB
+AVATAR_DATA_URL_MAX_CHARS = 500 * 1024  # 500 KB compressed data URL
 ALLOWED_AVATAR_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
+
+
+def resolve_user_avatar_url(u: Optional[User]) -> Optional[str]:
+    """Prefer PostgreSQL-persisted avatar_url, falling back to legacy disk path if present."""
+    if not u:
+        return None
+    if getattr(u, "avatar_url", None):
+        return u.avatar_url
+    if getattr(u, "avatar_filename", None):
+        return f"/api/users/{u.id}/avatar"
+    return None
+
+
+def _validate_avatar_url(raw_url: str) -> str:
+    cleaned = raw_url.strip()
+    if len(cleaned) > AVATAR_DATA_URL_MAX_CHARS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Compressed avatar exceeds 500 KB limit.",
+        )
+    if cleaned.startswith("data:image/"):
+        if ";base64," not in cleaned[:64]:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid avatar data URL encoding.",
+            )
+        return cleaned
+    if cleaned.startswith("https://"):
+        return cleaned
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Avatar URL must be a compressed data:image/... base64 string or https:// URL.",
+    )
 
 
 def _avatars_dir(org_id: int) -> str:
@@ -56,6 +91,7 @@ def _validate_image_magic(data: bytes, ext: str) -> bool:
 
 
 def serialize_user(u: User, org_name: Optional[str] = None) -> dict:
+    resolved_avatar = resolve_user_avatar_url(u)
     return {
         "id": u.id,
         "email": u.email,
@@ -67,8 +103,8 @@ def serialize_user(u: User, org_name: Optional[str] = None) -> dict:
         "designation": u.designation or u.role,
         "phone": u.phone,
         "bio": u.bio,
-        "has_avatar": bool(u.avatar_filename),
-        "avatar_url": f"/api/users/{u.id}/avatar" if u.avatar_filename else None,
+        "has_avatar": bool(resolved_avatar),
+        "avatar_url": resolved_avatar,
         "is_active": u.is_active,
         "last_login": u.last_login.isoformat() if u.last_login else None,
         "created_at": u.created_at.isoformat() if u.created_at else None,
@@ -84,6 +120,7 @@ class ProfileUpdateRequest(BaseModel):
     bio: Optional[str] = Field(default=None, max_length=600)
     designation: Optional[str] = Field(default=None, max_length=120)
     department: Optional[str] = Field(default=None, max_length=100)
+    avatar_url: Optional[str] = Field(default=None)
 
 
 class PasswordChangeRequest(BaseModel):
@@ -92,6 +129,9 @@ class PasswordChangeRequest(BaseModel):
 
 
 @router.patch("/api/profile")
+@router.put("/api/users/me")
+@router.put("/api/settings/profile")
+@router.patch("/api/settings/profile")
 async def update_my_profile(
     payload: ProfileUpdateRequest,
     current_user: User = Depends(get_current_user),
@@ -103,6 +143,7 @@ async def update_my_profile(
         "bio": current_user.bio,
         "designation": current_user.designation,
         "department": current_user.department,
+        "has_avatar": bool(current_user.avatar_url),
     }
     if payload.name is not None:
         current_user.name = payload.name.strip()
@@ -115,10 +156,18 @@ async def update_my_profile(
         current_user.designation = payload.designation.strip() or None
     if payload.department is not None and current_user.role in ("Admin", "HR"):
         current_user.department = payload.department.strip() or "Operations"
+    if "avatar_url" in payload.model_fields_set:
+        if payload.avatar_url is None or not payload.avatar_url.strip():
+            current_user.avatar_url = None
+            current_user.avatar_filename = None
+        else:
+            current_user.avatar_url = _validate_avatar_url(payload.avatar_url)
+            current_user.avatar_filename = None
 
     db.commit()
     db.refresh(current_user)
 
+    serialized = serialize_user(current_user)
     await record_audit_and_broadcast(
         db=db,
         user=current_user,
@@ -132,9 +181,12 @@ async def update_my_profile(
             "phone": current_user.phone,
             "designation": current_user.designation,
             "department": current_user.department,
+            "has_avatar": bool(current_user.avatar_url),
         },
+        ws_event_type="USER_UPDATED",
+        ws_payload=serialized,
     )
-    return serialize_user(current_user)
+    return serialized
 
 
 @router.post("/api/profile/password")
@@ -196,21 +248,17 @@ async def upload_profile_avatar(
             detail="Invalid image file signature.",
         )
 
-    avatars_folder = _avatars_dir(current_user.org_id)
-    if current_user.avatar_filename:
-        old_path = os.path.join(avatars_folder, current_user.avatar_filename)
-        if os.path.exists(old_path):
-            try:
-                os.remove(old_path)
-            except Exception:
-                pass
+    mime_map = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
+    encoded_b64 = base64.b64encode(data).decode("ascii")
+    data_url = f"data:{mime_map.get(ext, 'image/webp')};base64,{encoded_b64}"
+    if len(data_url) > AVATAR_DATA_URL_MAX_CHARS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Encoded image exceeds 500 KB limit. Please upload a smaller or compressed avatar.",
+        )
 
-    safe_filename = f"user_{current_user.id}{ext}"
-    dest = os.path.join(avatars_folder, safe_filename)
-    with open(dest, "wb") as f:
-        f.write(data)
-
-    current_user.avatar_filename = safe_filename
+    current_user.avatar_url = data_url
+    current_user.avatar_filename = None
     db.commit()
     db.refresh(current_user)
 
@@ -239,9 +287,10 @@ async def remove_profile_avatar(
                 os.remove(path)
             except Exception:
                 pass
-        current_user.avatar_filename = None
-        db.commit()
-        db.refresh(current_user)
+    current_user.avatar_filename = None
+    current_user.avatar_url = None
+    db.commit()
+    db.refresh(current_user)
 
     await record_audit_and_broadcast(
         db=db,

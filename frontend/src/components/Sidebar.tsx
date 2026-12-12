@@ -25,6 +25,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { usePermissions } from '../context/PermissionsContext';
 import { useLayout } from './ui/LayoutContext';
+import { Avatar } from './ui/Primitives';
 import { SmartCorpLogo } from './SmartCorpLogo';
 import { prefetchRoute } from '../utils/routePrefetch';
 
@@ -288,16 +289,20 @@ export const Sidebar: React.FC = () => {
           {collapsed ? (
             <div
               title={`${user.name} (${user.role}) — ${user.org_name}`}
-              className="w-full flex items-center justify-center py-1"
+              className="w-full flex items-center justify-center py-1 relative"
             >
-              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+              <Avatar name={user.name} userId={user.id} avatarUrl={user.avatar_url} size="sm" />
+              <span className="w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-[#111318] absolute bottom-0.5 right-3.5" />
             </div>
           ) : (
-            <div className="px-2.5 py-2 rounded-lg bg-white/[0.04] border border-white/10 flex items-center justify-between text-[11px]">
-              <div className="min-w-0">
-                <div className="font-medium text-white truncate">{user.name}</div>
-                <div className="text-[11px] font-sans text-zinc-400 truncate">
-                  {user.role} • {user.org_name}
+            <div className="px-2.5 py-2 rounded-lg bg-white/[0.04] border border-white/10 flex items-center justify-between gap-2 text-[11px]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Avatar name={user.name} userId={user.id} avatarUrl={user.avatar_url} size="sm" />
+                <div className="min-w-0">
+                  <div className="font-medium text-white truncate">{user.name}</div>
+                  <div className="text-[11px] font-sans text-zinc-400 truncate">
+                    {user.role} • {user.org_name}
+                  </div>
                 </div>
               </div>
               <span

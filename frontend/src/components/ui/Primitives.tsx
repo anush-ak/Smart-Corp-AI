@@ -83,10 +83,17 @@ export const Avatar: React.FC<AvatarProps> = ({
     .slice(0, 2)
     .toUpperCase();
 
-  const resolvedUrl =
-    avatarUrl && token && !imgError
-      ? `${avatarUrl.startsWith('http') ? avatarUrl : `${API_BASE_URL}${avatarUrl}`}?token=${encodeURIComponent(token)}`
-      : null;
+  const resolvedUrl = (() => {
+    if (!avatarUrl || imgError) return null;
+    if (avatarUrl.startsWith('data:') || avatarUrl.startsWith('blob:')) {
+      return avatarUrl;
+    }
+    if (avatarUrl.startsWith('http://') || avatarUrl.startsWith('https://')) {
+      return avatarUrl;
+    }
+    if (!token) return null;
+    return `${API_BASE_URL}${avatarUrl}?token=${encodeURIComponent(token)}`;
+  })();
 
   if (resolvedUrl) {
     return (

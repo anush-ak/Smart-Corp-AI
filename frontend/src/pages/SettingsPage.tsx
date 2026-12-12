@@ -25,6 +25,42 @@ import { FeatureCatalogItem, FeaturePermissionsMatrixResponse, Role } from '../t
 
 type OverrideChoice = 'inherit' | 'show' | 'hide';
 
+async function compressAvatarToDataUrl(file: File): Promise<string> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('Could not decode selected image file.'));
+      image.src = objectUrl;
+    });
+
+    const targetSize = 160;
+    const minSide = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
+    const sx = Math.max(0, Math.floor(((img.naturalWidth || img.width) - minSide) / 2));
+    const sy = Math.max(0, Math.floor(((img.naturalHeight || img.height) - minSide) / 2));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetSize;
+    canvas.height = targetSize;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Canvas 2D context is unavailable.');
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, targetSize, targetSize);
+
+    let dataUrl = canvas.toDataURL('image/webp', 0.85);
+    if (!dataUrl.startsWith('data:image/webp')) {
+      dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    }
+    return dataUrl;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 export const SettingsPage: React.FC = () => {
   const { user, token, logout, updateUserState } = useAuth();
   const { catalog: myCatalog, hasFeature, refreshPermissions } = usePermissions();
@@ -183,17 +219,19 @@ export const SettingsPage: React.FC = () => {
       return;
     }
 
-    const previewUrl = URL.createObjectURL(file);
-    setAvatarPreview(previewUrl);
     setIsUploadingAvatar(true);
 
     try {
-      const fd = new FormData();
-      fd.append('file', file);
-      const res = await fetch(`${API_BASE_URL}/api/profile/avatar`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-        body: fd,
+      const compressedDataUrl = await compressAvatarToDataUrl(file);
+      setAvatarPreview(compressedDataUrl);
+
+      const res = await fetch(`${API_BASE_URL}/api/users/me`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ avatar_url: compressedDataUrl }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -202,11 +240,12 @@ export const SettingsPage: React.FC = () => {
       const updatedUser = await res.json();
       updateUserState(updatedUser);
       setAvatarPreview(null);
-      pushToast({ tone: 'success', title: 'Profile Picture Updated' });
+      pushToast({ tone: 'success', title: 'Profile Picture Saved' });
     } catch (err: any) {
       setError(err.message);
       setAvatarPreview(null);
     } finally {
+      if (fileInputRef.current) fileInputRef.current.value = '';
       setIsUploadingAvatar(false);
     }
   };
