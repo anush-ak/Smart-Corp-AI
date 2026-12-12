@@ -172,15 +172,19 @@ export const LoginPage: React.FC = () => {
       </div>
 
       {/* Left Enterprise Brand Panel (Deep Navy/Charcoal) */}
-      <div className="hidden lg:flex lg:w-[44%] bg-sidebar text-slate-100 p-10 flex-col border-r border-sidebar-border">
-        <div className="flex flex-col space-y-1">
-          <SmartCorpLogo variant="dark" size={36} />
-          <div className="text-xs font-sans text-slate-400 pl-[46px]">
+      <div className="hidden lg:flex lg:w-[44%] bg-sidebar text-slate-100 p-10 flex-col justify-center gap-10 border-r border-sidebar-border">
+        <div className="flex flex-col items-center text-center mx-auto">
+          <SmartCorpLogo variant="icon" size={54} />
+          <h1 className="mt-3 text-3xl font-bold tracking-tight leading-none">
+            <span className="text-white">SmartCorp </span>
+            <span className="text-[#10B981]">AI</span>
+          </h1>
+          <p className="mt-1 text-sm text-zinc-400 font-medium">
             Enterprise Operations Suite
-          </div>
+          </p>
         </div>
 
-        <div className="space-y-6 max-w-md my-auto">
+        <div className="space-y-6 max-w-md mx-auto">
           <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-teal-500/10 border border-teal-500/25 text-teal-300 text-xs font-medium">
             <ShieldCheck size={14} />
             <span>Multi-Tenant RBAC & Grounded AI</span>
