@@ -188,10 +188,10 @@ export const AuditTrailFeed: React.FC<AuditTrailFeedProps> = ({
 
       {/* Events Sub-banner */}
       <div className="px-4 py-2 border-b border-border bg-subtle/40 flex items-center justify-between text-[11px] text-zinc-500 dark:text-zinc-400">
-        <span className="font-mono text-[10px] uppercase tracking-wider">
+        <span className="text-[11px] font-semibold uppercase tracking-wider">
           Immutable Log Feed
         </span>
-        <span className="font-mono tabular-nums text-[10px] text-zinc-700 dark:text-zinc-300 font-medium">
+        <span className="tabular-nums text-[11px] text-zinc-700 dark:text-zinc-300 font-medium">
           {events.length} {events.length === 1 ? 'event' : 'events'} recorded
         </span>
       </div>
@@ -214,7 +214,7 @@ export const AuditTrailFeed: React.FC<AuditTrailFeedProps> = ({
           <div className="p-6 text-center space-y-2">
             <AlertCircle size={20} className="text-rose-500 dark:text-rose-400 mx-auto" strokeWidth={1.75} />
             <div className="text-xs text-zinc-800 dark:text-zinc-300 font-medium">Failed to sync audit feed</div>
-            <div className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">{error}</div>
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">{error}</div>
             <button
               onClick={fetchAuditEvents}
               className="mt-2 text-xs px-2.5 py-1 rounded bg-zinc-100 dark:bg-white/[0.06] text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-white/[0.1] transition-colors cursor-pointer border border-border"

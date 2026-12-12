@@ -265,7 +265,7 @@ export const TopNav: React.FC = () => {
                           {!n.is_read && <span className="w-2 h-2 rounded-full bg-teal-600 shrink-0" />}
                         </div>
                         <p className="text-[11px] text-text-muted line-clamp-2">{n.message}</p>
-                        <div className="text-[10px] font-mono text-text-muted/80">
+                        <div className="text-[10px] font-sans text-text-muted/80">
                           {n.category} • {n.created_at ? new Date(n.created_at).toLocaleString() : 'Just now'}
                         </div>
                       </button>
@@ -303,7 +303,7 @@ export const TopNav: React.FC = () => {
                 <div className="text-xs font-semibold text-text-primary leading-tight truncate max-w-[110px]">
                   {user.name}
                 </div>
-                <div className="text-[10px] font-mono text-text-muted leading-tight">
+                <div className="text-[11px] font-sans text-text-muted leading-tight">
                   {user.role}
                 </div>
               </div>
@@ -316,7 +316,7 @@ export const TopNav: React.FC = () => {
                   <Avatar name={user.name} userId={user.id} avatarUrl={user.avatar_url} size="md" />
                   <div className="min-w-0">
                     <div className="font-semibold text-text-primary truncate">{user.name}</div>
-                    <div className="text-[11px] font-mono text-text-muted truncate">{user.email}</div>
+                    <div className="text-[11px] font-sans text-text-muted truncate">{user.email}</div>
                     <div className="mt-1 flex items-center gap-1.5">
                       <Badge tone="teal">{user.role}</Badge>
                       <span className="text-[10px] text-text-muted truncate">{user.department || 'Operations'}</span>
@@ -363,7 +363,7 @@ export const TopNav: React.FC = () => {
                       )}
                       <span>{theme === 'dark' ? 'Light Workspace' : 'Dark Workspace'}</span>
                     </span>
-                    <span className="text-[10px] font-mono text-text-muted uppercase">{theme}</span>
+                    <span className="text-[10px] font-sans font-medium text-text-muted uppercase">{theme}</span>
                   </button>
                 </div>
 
@@ -403,14 +403,14 @@ export const TopNav: React.FC = () => {
 
           <div className="space-y-2">
             <div className="font-semibold text-text-primary">Keyboard Shortcuts</div>
-            <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
-              <div className="p-2.5 rounded-lg bg-canvas border border-border flex justify-between">
+            <div className="grid grid-cols-2 gap-2 font-sans text-[11px]">
+              <div className="p-2.5 rounded-lg bg-canvas border border-border flex justify-between items-center">
                 <span className="text-text-muted">Global Search</span>
-                <span className="font-semibold text-text-primary">Ctrl + K</span>
+                <span className="font-mono font-semibold text-text-primary">Ctrl + K</span>
               </div>
-              <div className="p-2.5 rounded-lg bg-canvas border border-border flex justify-between">
+              <div className="p-2.5 rounded-lg bg-canvas border border-border flex justify-between items-center">
                 <span className="text-text-muted">Close Modal</span>
-                <span className="font-semibold text-text-primary">Esc</span>
+                <span className="font-mono font-semibold text-text-primary">Esc</span>
               </div>
             </div>
           </div>

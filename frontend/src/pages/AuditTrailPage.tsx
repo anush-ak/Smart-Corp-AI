@@ -160,7 +160,7 @@ export const AuditTrailPage: React.FC = () => {
         <select
           value={actionFilter}
           onChange={(e) => setActionFilter(e.target.value)}
-          className="bg-canvas border border-border rounded-lg px-2.5 py-1.5 text-xs font-mono"
+          className="bg-canvas border border-border rounded-lg px-2.5 py-1.5 text-xs"
         >
           {actionTypes.map((a) => (
             <option key={a} value={a}>{a === 'All' ? 'All Actions' : a}</option>
@@ -182,14 +182,14 @@ export const AuditTrailPage: React.FC = () => {
           value={startDate}
           onChange={(e) => setStartDate(e.target.value)}
           title="From Date"
-          className="bg-canvas border border-border rounded-lg px-2.5 py-1.5 text-xs font-mono"
+          className="bg-canvas border border-border rounded-lg px-2.5 py-1.5 text-xs tabular-nums"
         />
         <input
           type="date"
           value={endDate}
           onChange={(e) => setEndDate(e.target.value)}
           title="To Date"
-          className="bg-canvas border border-border rounded-lg px-2.5 py-1.5 text-xs font-mono"
+          className="bg-canvas border border-border rounded-lg px-2.5 py-1.5 text-xs tabular-nums"
         />
       </div>
 
@@ -208,7 +208,7 @@ export const AuditTrailPage: React.FC = () => {
           <Card className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-[#E6E4DD] dark:border-zinc-800 bg-subtle/60 text-[10px] font-mono uppercase text-text-muted">
+                <tr className="border-b border-[#E6E4DD] dark:border-zinc-800 bg-subtle/60 text-xs font-semibold uppercase tracking-wider text-text-muted">
                   <th className="py-3 px-4">Timestamp</th>
                   <th className="py-3 px-4">Actor</th>
                   <th className="py-3 px-4">Action</th>
@@ -270,11 +270,11 @@ export const AuditTrailPage: React.FC = () => {
           <div className="space-y-4 text-xs">
             <div className="grid grid-cols-2 gap-3">
               <div className="p-3 rounded-lg bg-canvas border border-border">
-                <div className="text-[10px] font-mono uppercase text-text-muted">Actor</div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">Actor</div>
                 <div className="font-semibold text-text-primary mt-1">{selectedEvent.user_name || 'System'}</div>
               </div>
               <div className="p-3 rounded-lg bg-canvas border border-border">
-                <div className="text-[10px] font-mono uppercase text-text-muted">Status</div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">Status</div>
                 <div className="mt-1">
                   <Badge tone={selectedEvent.status === 'FAILURE' ? 'rose' : 'emerald'}>
                     {selectedEvent.status || 'SUCCESS'}
@@ -282,25 +282,25 @@ export const AuditTrailPage: React.FC = () => {
                 </div>
               </div>
               <div className="p-3 rounded-lg bg-canvas border border-border">
-                <div className="text-[10px] font-mono uppercase text-text-muted">Affected Entity</div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">Affected Entity</div>
                 <div className="font-mono text-text-primary mt-1">
                   {selectedEvent.resource_type}#{selectedEvent.resource_id}
                 </div>
               </div>
               <div className="p-3 rounded-lg bg-canvas border border-border">
-                <div className="text-[10px] font-mono uppercase text-text-muted">Organization</div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">Organization</div>
                 <div className="font-mono text-text-primary mt-1">Org #{selectedEvent.org_id}</div>
               </div>
             </div>
 
             <div className="p-3 rounded-lg bg-canvas border border-border space-y-1">
-              <div className="text-[10px] font-mono uppercase text-text-muted">Summary</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">Summary</div>
               <p className="text-text-primary leading-relaxed">{selectedEvent.details}</p>
             </div>
 
             {selectedEvent.old_values && (
               <div className="p-3 rounded-lg bg-canvas border border-border space-y-1">
-                <div className="text-[10px] font-mono uppercase text-text-muted">Previous Values</div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">Previous Values</div>
                 <pre className="text-[11px] font-mono text-text-muted overflow-x-auto">
                   {JSON.stringify(selectedEvent.old_values, null, 2)}
                 </pre>
@@ -309,7 +309,7 @@ export const AuditTrailPage: React.FC = () => {
 
             {selectedEvent.new_values && (
               <div className="p-3 rounded-lg bg-canvas border border-border space-y-1">
-                <div className="text-[10px] font-mono uppercase text-text-muted">New Values</div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">New Values</div>
                 <pre className="text-[11px] font-mono text-teal-700 dark:text-teal-300 overflow-x-auto">
                   {JSON.stringify(selectedEvent.new_values, null, 2)}
                 </pre>

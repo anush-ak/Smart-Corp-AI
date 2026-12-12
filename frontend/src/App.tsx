@@ -63,7 +63,7 @@ const ProtectedLayout: React.FC = () => {
     return (
       <div className="h-screen w-screen bg-[#FAF9F6] dark:bg-[#09090B] flex flex-col items-center justify-center space-y-3">
         <Loader2 size={24} className="animate-spin text-teal-600" strokeWidth={1.75} />
-        <span className="text-xs text-text-muted font-mono">Loading workspace...</span>
+        <span className="text-xs text-text-muted font-sans">Loading workspace...</span>
       </div>
     );
   }

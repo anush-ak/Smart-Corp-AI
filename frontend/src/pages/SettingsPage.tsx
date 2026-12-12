@@ -345,7 +345,7 @@ export const SettingsPage: React.FC = () => {
 
               <div className="space-y-1.5">
                 <div className="text-sm font-semibold text-text-primary">{user.name}</div>
-                <div className="text-xs font-mono text-text-muted">
+                <div className="text-xs font-sans text-text-muted">
                   {user.email} • <Building2 size={11} className="inline" /> {user.org_name}
                 </div>
                 <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -371,7 +371,7 @@ export const SettingsPage: React.FC = () => {
                       <span>Remove</span>
                     </Button>
                   )}
-                  <span className="text-[10px] font-mono text-text-muted">PNG, JPG, WEBP up to 2MB</span>
+                  <span className="text-[11px] font-sans text-text-muted">PNG, JPG, WEBP up to 2MB</span>
                 </div>
               </div>
             </div>
@@ -395,7 +395,7 @@ export const SettingsPage: React.FC = () => {
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="+1 (555) 010-9922"
-                    className="w-full bg-canvas border border-border rounded-lg px-3 py-2 text-xs font-mono"
+                    className="w-full bg-canvas border border-border rounded-lg px-3 py-2 text-xs font-sans"
                   />
                 </div>
                 <div>
@@ -601,7 +601,7 @@ export const SettingsPage: React.FC = () => {
                   <div className="overflow-x-auto rounded-xl border border-[#E6E4DD] dark:border-zinc-800">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
-                        <tr className="border-b border-border bg-subtle/60 text-[10px] font-mono uppercase text-text-muted">
+                        <tr className="border-b border-border bg-subtle/60 text-xs font-sans font-semibold uppercase tracking-wider text-text-muted">
                           <th className="py-2.5 px-3.5">Feature / Module</th>
                           {matrixData.roles.map((r) => (
                             <th key={r} className="py-2.5 px-3 text-center">
@@ -619,7 +619,7 @@ export const SettingsPage: React.FC = () => {
                             <tr className="bg-subtle/40">
                               <td
                                 colSpan={matrixData.roles.length + 1}
-                                className="py-1.5 px-3.5 text-[10px] font-mono font-semibold uppercase tracking-wider text-text-muted"
+                                className="py-1.5 px-3.5 text-xs font-sans font-semibold uppercase tracking-wider text-text-muted"
                               >
                                 {group.category}
                               </td>
@@ -699,7 +699,7 @@ export const SettingsPage: React.FC = () => {
                             key={group.category}
                             className="rounded-xl border border-[#E6E4DD] dark:border-zinc-800 overflow-hidden"
                           >
-                            <div className="px-3.5 py-2 bg-subtle/50 border-b border-border text-[10px] font-mono font-semibold uppercase tracking-wider text-text-muted">
+                            <div className="px-3.5 py-2 bg-subtle/50 border-b border-border text-xs font-sans font-semibold uppercase tracking-wider text-text-muted">
                               {group.category}
                             </div>
                             <div className="divide-y divide-border">
@@ -785,7 +785,7 @@ export const SettingsPage: React.FC = () => {
                   </div>
                 )
               ) : (
-                <div className="text-xs text-text-muted py-6 text-center font-mono">
+                <div className="text-xs text-text-muted py-6 text-center font-sans">
                   Loading feature visibility matrix...
                 </div>
               )}
@@ -810,7 +810,7 @@ export const SettingsPage: React.FC = () => {
               <div className="space-y-4">
                 {groupCatalogByCategory(myCatalog).map((group) => (
                   <div key={group.category} className="space-y-2">
-                    <div className="text-[10px] font-mono font-semibold uppercase tracking-wider text-text-muted">
+                    <div className="text-xs font-sans font-semibold uppercase tracking-wider text-text-muted">
                       {group.category}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">

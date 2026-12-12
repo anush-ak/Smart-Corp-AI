@@ -843,14 +843,14 @@ export const PayrollPage: React.FC = () => {
                   <span className="text-xs font-semibold uppercase tracking-wider text-text-primary">
                     Batch Register — {formatPayPeriod(selectedMonth)} ({monthBatchPayslips.length} Employees)
                   </span>
-                  <span className="text-[11px] font-mono text-text-muted">
+                  <span className="text-[11px] text-text-muted">
                     Click any row to inspect & print salary slip
                   </span>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead>
-                      <tr className="border-b border-[#E6E4DD] dark:border-zinc-800 bg-subtle/60 text-[10px] font-mono uppercase text-text-muted">
+                      <tr className="border-b border-[#E6E4DD] dark:border-zinc-800 bg-subtle/60 text-xs font-semibold uppercase tracking-wider text-text-muted">
                         <th className="py-2.5 px-4">Employee</th>
                         <th className="py-2.5 px-4">Annual CTC</th>
                         <th className="py-2.5 px-4">Paid / LOP</th>
@@ -873,19 +873,19 @@ export const PayrollPage: React.FC = () => {
                           >
                             <td className="py-2.5 px-4">
                               <div className="font-medium text-text-primary">
-                                {rec.employee_code} • {rec.employee_name}
+                                <span className="font-mono text-[11px]">{rec.employee_code}</span> • {rec.employee_name}
                               </div>
-                              <div className="text-[10px] font-mono text-text-muted">
+                              <div className="text-[11px] text-text-muted">
                                 {rec.designation} • {rec.department}
                               </div>
                             </td>
-                            <td className="py-2.5 px-4 font-mono tabular-nums">{formatINR(rec.annual_ctc)}</td>
-                            <td className="py-2.5 px-4 font-mono tabular-nums">
+                            <td className="py-2.5 px-4 tabular-nums">{formatINR(rec.annual_ctc)}</td>
+                            <td className="py-2.5 px-4 tabular-nums">
                               {rec.paid_days}/{rec.total_days}d {rec.lop_days > 0 && <span className="text-rose-600">({rec.lop_days} LOP)</span>}
                             </td>
-                            <td className="py-2.5 px-4 text-right font-mono tabular-nums">{formatINR(rec.gross_salary)}</td>
-                            <td className="py-2.5 px-4 text-right font-mono tabular-nums text-rose-600">-{formatINR(rec.total_deductions)}</td>
-                            <td className="py-2.5 px-4 text-right font-mono font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                            <td className="py-2.5 px-4 text-right tabular-nums">{formatINR(rec.gross_salary)}</td>
+                            <td className="py-2.5 px-4 text-right tabular-nums text-rose-600">-{formatINR(rec.total_deductions)}</td>
+                            <td className="py-2.5 px-4 text-right font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
                               {formatINR(rec.net_salary)}
                             </td>
                             <td className="py-2.5 px-4">
@@ -928,7 +928,7 @@ export const PayrollPage: React.FC = () => {
                 </div>
 
                 <div className="md:text-right space-y-1 shrink-0">
-                  <div className="text-[11px] font-mono uppercase tracking-wider text-text-muted">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
                     Payslip / Salary Slip
                   </div>
                   <div className="text-lg font-semibold text-text-primary">
@@ -938,7 +938,7 @@ export const PayrollPage: React.FC = () => {
                     <Badge tone={activePayslip.status === 'Paid' ? 'emerald' : 'teal'}>
                       {activePayslip.status}
                     </Badge>
-                    <span className="text-[11px] font-mono text-text-muted">
+                    <span className="text-[11px] text-text-muted">
                       {activePayslip.payment_mode}
                     </span>
                   </div>
@@ -947,7 +947,7 @@ export const PayrollPage: React.FC = () => {
 
               <div className="p-5 sm:p-6 grid grid-cols-1 md:grid-cols-3 gap-4 border-b border-[#E6E4DD] dark:border-zinc-800 text-xs">
                 <div className="p-4 rounded-xl bg-canvas border border-[#E6E4DD] dark:border-zinc-800 space-y-2">
-                  <div className="text-[10px] font-mono uppercase tracking-wider text-text-muted font-semibold flex items-center gap-1.5">
+                  <div className="text-[11px] uppercase tracking-wider text-text-muted font-semibold flex items-center gap-1.5">
                     <Building2 size={12} className="text-teal-600" /> Employee Details
                   </div>
                   <div className="space-y-1.5">
@@ -955,13 +955,13 @@ export const PayrollPage: React.FC = () => {
                     <div className="flex justify-between gap-2"><span className="text-text-muted">Name</span><span className="font-semibold">{activePayslip.employee_name}</span></div>
                     <div className="flex justify-between gap-2"><span className="text-text-muted">Designation</span><span>{activePayslip.designation}</span></div>
                     <div className="flex justify-between gap-2"><span className="text-text-muted">Department</span><span>{activePayslip.department}</span></div>
-                    <div className="flex justify-between gap-2"><span className="text-text-muted">Date of Joining</span><span className="font-mono">{activePayslip.date_of_joining || '2024-02-05'}</span></div>
+                    <div className="flex justify-between gap-2"><span className="text-text-muted">Date of Joining</span><span className="tabular-nums">{activePayslip.date_of_joining || '2024-02-05'}</span></div>
                     <div className="flex justify-between gap-2"><span className="text-text-muted">Work Location</span><span>{activePayslip.work_location} ({activePayslip.is_metro ? 'Metro' : 'Non-Metro'})</span></div>
                   </div>
                 </div>
 
                 <div className="p-4 rounded-xl bg-canvas border border-[#E6E4DD] dark:border-zinc-800 space-y-2">
-                  <div className="text-[10px] font-mono uppercase tracking-wider text-text-muted font-semibold flex items-center gap-1.5">
+                  <div className="text-[11px] uppercase tracking-wider text-text-muted font-semibold flex items-center gap-1.5">
                     <ShieldCheck size={12} className="text-emerald-600" /> Statutory IDs & Bank
                   </div>
                   <div className="space-y-1.5">
@@ -976,19 +976,19 @@ export const PayrollPage: React.FC = () => {
 
                 <div className="p-4 rounded-xl bg-canvas border border-[#E6E4DD] dark:border-zinc-800 space-y-2 flex flex-col justify-between">
                   <div className="space-y-2">
-                    <div className="text-[10px] font-mono uppercase tracking-wider text-text-muted font-semibold flex items-center gap-1.5">
+                    <div className="text-[11px] uppercase tracking-wider text-text-muted font-semibold flex items-center gap-1.5">
                       <CalendarDays size={12} className="text-sky-600" /> Attendance Summary
                     </div>
                     <div className="space-y-1.5">
-                      <div className="flex justify-between gap-2"><span className="text-text-muted">Pay Period</span><span className="font-mono font-semibold">{formatPayPeriod(activePayslip.pay_month)}</span></div>
-                      <div className="flex justify-between gap-2"><span className="text-text-muted">Total Calendar Days</span><span className="font-mono tabular-nums">{activePayslip.total_days}</span></div>
-                      <div className="flex justify-between gap-2"><span className="text-text-muted">Effective Paid Days</span><span className="font-mono tabular-nums font-semibold text-emerald-600">{activePayslip.paid_days}</span></div>
-                      <div className="flex justify-between gap-2"><span className="text-text-muted">Loss of Pay (LOP) Days</span><span className={`font-mono tabular-nums font-semibold ${activePayslip.lop_days > 0 ? 'text-rose-600' : ''}`}>{activePayslip.lop_days}</span></div>
+                      <div className="flex justify-between gap-2"><span className="text-text-muted">Pay Period</span><span className="font-semibold">{formatPayPeriod(activePayslip.pay_month)}</span></div>
+                      <div className="flex justify-between gap-2"><span className="text-text-muted">Total Calendar Days</span><span className="tabular-nums">{activePayslip.total_days}</span></div>
+                      <div className="flex justify-between gap-2"><span className="text-text-muted">Effective Paid Days</span><span className="tabular-nums font-semibold text-emerald-600">{activePayslip.paid_days}</span></div>
+                      <div className="flex justify-between gap-2"><span className="text-text-muted">Loss of Pay (LOP) Days</span><span className={`tabular-nums font-semibold ${activePayslip.lop_days > 0 ? 'text-rose-600' : ''}`}>{activePayslip.lop_days}</span></div>
                     </div>
                   </div>
                   <div className="pt-2 border-t border-[#E6E4DD] dark:border-zinc-800 flex items-center justify-between text-[11px]">
                     <span className="text-text-muted">Annual CTC</span>
-                    <span className="font-mono font-semibold tabular-nums">{formatINR(activePayslip.annual_ctc)}</span>
+                    <span className="font-semibold tabular-nums">{formatINR(activePayslip.annual_ctc)}</span>
                   </div>
                 </div>
               </div>
@@ -997,8 +997,8 @@ export const PayrollPage: React.FC = () => {
                 <div className="rounded-xl border border-[#E6E4DD] dark:border-zinc-800 overflow-hidden flex flex-col justify-between bg-canvas">
                   <div>
                     <div className="px-4 py-2.5 bg-subtle/70 dark:bg-white/[0.03] border-b border-[#E6E4DD] dark:border-zinc-800 flex items-center justify-between">
-                      <span className="text-[11px] font-mono uppercase tracking-wider font-semibold">Earnings (Monthly)</span>
-                      <span className="text-[10px] font-mono text-text-muted">
+                      <span className="text-[11px] uppercase tracking-wider font-semibold">Earnings (Monthly)</span>
+                      <span className="text-[11px] text-text-muted tabular-nums">
                         {activePayslip.lop_days > 0 ? `Prorated (${activePayslip.paid_days}/${activePayslip.total_days}d)` : 'Full Month'}
                       </span>
                     </div>
@@ -1006,43 +1006,43 @@ export const PayrollPage: React.FC = () => {
                       <div className="px-4 py-2.5 flex items-center justify-between">
                         <div>
                           <div className="font-medium">Basic Salary</div>
-                          <div className="text-[10px] font-mono text-text-muted">{activePayslip.basic_pct}% of Fixed Gross</div>
+                          <div className="text-[11px] text-text-muted">{activePayslip.basic_pct}% of Fixed Gross</div>
                         </div>
-                        <span className="font-mono font-semibold tabular-nums">{formatINR(activePayslip.basic_salary)}</span>
+                        <span className="font-semibold tabular-nums">{formatINR(activePayslip.basic_salary)}</span>
                       </div>
                       <div className="px-4 py-2.5 flex items-center justify-between">
                         <div>
                           <div className="font-medium">House Rent Allowance (HRA)</div>
-                          <div className="text-[10px] font-mono text-text-muted">{activePayslip.hra_pct}% of Basic ({activePayslip.is_metro ? 'Metro' : 'Non-Metro'})</div>
+                          <div className="text-[11px] text-text-muted">{activePayslip.hra_pct}% of Basic ({activePayslip.is_metro ? 'Metro' : 'Non-Metro'})</div>
                         </div>
-                        <span className="font-mono font-semibold tabular-nums">{formatINR(activePayslip.hra)}</span>
+                        <span className="font-semibold tabular-nums">{formatINR(activePayslip.hra)}</span>
                       </div>
                       <div className="px-4 py-2.5 flex items-center justify-between">
                         <div>
                           <div className="font-medium">Leave Travel Allowance (LTA)</div>
-                          <div className="text-[10px] font-mono text-text-muted">Tax-exempt travel component</div>
+                          <div className="text-[11px] text-text-muted">Tax-exempt travel component</div>
                         </div>
-                        <span className="font-mono font-semibold tabular-nums">{formatINR(activePayslip.lta)}</span>
+                        <span className="font-semibold tabular-nums">{formatINR(activePayslip.lta)}</span>
                       </div>
                       <div className="px-4 py-2.5 flex items-center justify-between">
                         <div>
                           <div className="font-medium">Special / FBP Allowance</div>
-                          <div className="text-[10px] font-mono text-text-muted">Fixed balancing allowance</div>
+                          <div className="text-[11px] text-text-muted">Fixed balancing allowance</div>
                         </div>
-                        <span className="font-mono font-semibold tabular-nums">{formatINR(activePayslip.special_allowance)}</span>
+                        <span className="font-semibold tabular-nums">{formatINR(activePayslip.special_allowance)}</span>
                       </div>
                       <div className="px-4 py-2.5 flex items-center justify-between">
                         <div>
                           <div className="font-medium">Bonus / Overtime</div>
-                          <div className="text-[10px] font-mono text-text-muted">Variable / ad-hoc payout</div>
+                          <div className="text-[11px] text-text-muted">Variable / ad-hoc payout</div>
                         </div>
-                        <span className="font-mono font-semibold tabular-nums">{formatINR(activePayslip.bonus)}</span>
+                        <span className="font-semibold tabular-nums">{formatINR(activePayslip.bonus)}</span>
                       </div>
                     </div>
                   </div>
                   <div className="px-4 py-3 bg-emerald-500/[0.06] border-t border-[#E6E4DD] dark:border-zinc-800 flex items-center justify-between text-xs font-semibold">
                     <span>Gross Earnings (A)</span>
-                    <span className="font-mono text-sm tabular-nums text-emerald-700 dark:text-emerald-400">
+                    <span className="text-sm tabular-nums text-emerald-700 dark:text-emerald-400">
                       {formatINR(activePayslip.gross_salary)}
                     </span>
                   </div>
@@ -1051,52 +1051,52 @@ export const PayrollPage: React.FC = () => {
                 <div className="rounded-xl border border-[#E6E4DD] dark:border-zinc-800 overflow-hidden flex flex-col justify-between bg-canvas">
                   <div>
                     <div className="px-4 py-2.5 bg-subtle/70 dark:bg-white/[0.03] border-b border-[#E6E4DD] dark:border-zinc-800 flex items-center justify-between">
-                      <span className="text-[11px] font-mono uppercase tracking-wider font-semibold">Deductions (Monthly)</span>
-                      <span className="text-[10px] font-mono text-text-muted">Statutory & Tax</span>
+                      <span className="text-[11px] uppercase tracking-wider font-semibold">Deductions (Monthly)</span>
+                      <span className="text-[11px] text-text-muted">Statutory & Tax</span>
                     </div>
                     <div className="divide-y divide-[#E6E4DD] dark:divide-zinc-800 text-xs">
                       <div className="px-4 py-2.5 flex items-center justify-between">
                         <div>
                           <div className="font-medium">Employee EPF</div>
-                          <div className="text-[10px] font-mono text-text-muted">
+                          <div className="text-[11px] text-text-muted">
                             {activePayslip.pf_capped ? '12% of Basic (₹1,800 statutory cap)' : '12% of Basic'}
                           </div>
                         </div>
-                        <span className="font-mono font-semibold tabular-nums">{formatINR(activePayslip.pf_deduction)}</span>
+                        <span className="font-semibold tabular-nums">{formatINR(activePayslip.pf_deduction)}</span>
                       </div>
                       <div className="px-4 py-2.5 flex items-center justify-between">
                         <div>
                           <div className="font-medium">Professional Tax (PT)</div>
-                          <div className="text-[10px] font-mono text-text-muted">
+                          <div className="text-[11px] text-text-muted">
                             Karnataka slab (₹0 if &lt; ₹25k; ₹200 / ₹300 Feb)
                           </div>
                         </div>
-                        <span className="font-mono font-semibold tabular-nums">{formatINR(activePayslip.pt_deduction)}</span>
+                        <span className="font-semibold tabular-nums">{formatINR(activePayslip.pt_deduction)}</span>
                       </div>
                       <div className="px-4 py-2.5 flex items-center justify-between">
                         <div>
                           <div className="font-medium">Income Tax / TDS</div>
-                          <div className="text-[10px] font-mono text-text-muted">
+                          <div className="text-[11px] text-text-muted">
                             {(activePayslip.tax_regime || 'new').toUpperCase()} Regime withholding
                           </div>
                         </div>
-                        <span className="font-mono font-semibold tabular-nums">{formatINR(activePayslip.tax_deduction)}</span>
+                        <span className="font-semibold tabular-nums">{formatINR(activePayslip.tax_deduction)}</span>
                       </div>
                       <div className="px-4 py-2.5 flex items-center justify-between">
                         <div>
                           <div className="font-medium">Labour Welfare Fund (LWF)</div>
-                          <div className="text-[10px] font-mono text-text-muted">State statutory contribution</div>
+                          <div className="text-[11px] text-text-muted">State statutory contribution</div>
                         </div>
-                        <span className="font-mono font-semibold tabular-nums">{formatINR(activePayslip.lwf_deduction)}</span>
+                        <span className="font-semibold tabular-nums">{formatINR(activePayslip.lwf_deduction)}</span>
                       </div>
                       <div className="px-4 py-2.5 flex items-center justify-between">
                         <div>
                           <div className="font-medium">Employee State Insurance (ESI)</div>
-                          <div className="text-[10px] font-mono text-text-muted">
+                          <div className="text-[11px] text-text-muted">
                             {activePayslip.esi_applicable ? '0.75% of Gross (Gross ≤ ₹21,000)' : 'Not Applicable (Gross > ₹21,000)'}
                           </div>
                         </div>
-                        <span className="font-mono font-semibold tabular-nums">
+                        <span className="font-semibold tabular-nums">
                           {activePayslip.esi_applicable ? formatINR(activePayslip.esi_employee) : '₹0'}
                         </span>
                       </div>
@@ -1104,7 +1104,7 @@ export const PayrollPage: React.FC = () => {
                   </div>
                   <div className="px-4 py-3 bg-rose-500/[0.06] border-t border-[#E6E4DD] dark:border-zinc-800 flex items-center justify-between text-xs font-semibold">
                     <span>Total Deductions (B)</span>
-                    <span className="font-mono text-sm tabular-nums text-rose-600 dark:text-rose-400">
+                    <span className="text-sm tabular-nums text-rose-600 dark:text-rose-400">
                       {formatINR(activePayslip.total_deductions)}
                     </span>
                   </div>
@@ -1113,15 +1113,15 @@ export const PayrollPage: React.FC = () => {
 
               <div className="mx-5 sm:mx-6 mb-5 sm:mb-6 p-4 sm:p-5 rounded-xl bg-[#111318] dark:bg-white/[0.04] text-white border border-[#111318] dark:border-zinc-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">
-                  <div className="text-[11px] font-mono uppercase tracking-wider text-teal-400">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-teal-400">
                     Net Take-Home Pay (A − B)
                   </div>
                   <div className="text-xs text-zinc-300">{activePayslip.net_pay_words}</div>
-                  <div className="text-[11px] font-mono text-zinc-400">
-                    Transferred via {activePayslip.payment_mode} • {activePayslip.bank_account_masked}
+                  <div className="text-[11px] text-zinc-400">
+                    Transferred via {activePayslip.payment_mode} • <span className="font-mono">{activePayslip.bank_account_masked}</span>
                   </div>
                 </div>
-                <div className="text-3xl font-bold font-mono tabular-nums text-emerald-400 shrink-0">
+                <div className="text-3xl font-bold tabular-nums text-emerald-400 shrink-0">
                   {formatINR(activePayslip.net_salary)}
                 </div>
               </div>
@@ -1132,28 +1132,28 @@ export const PayrollPage: React.FC = () => {
           <div className="max-w-5xl mx-auto space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <Card className="p-4 bg-white dark:bg-[#111318] border border-[#E6E4DD] dark:border-zinc-800 space-y-1">
-                <div className="text-[11px] font-mono uppercase text-text-muted">Total Annual CTC</div>
-                <div className="text-2xl font-bold font-mono tabular-nums">{formatINR(activePayslip.ctc_breakup.annual_ctc)}</div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-text-muted">Total Annual CTC</div>
+                <div className="text-2xl font-bold tabular-nums">{formatINR(activePayslip.ctc_breakup.annual_ctc)}</div>
                 <div className="text-[11px] text-text-muted">Part A + Part B + Part C</div>
               </Card>
               <Card className="p-4 bg-white dark:bg-[#111318] border border-[#E6E4DD] dark:border-zinc-800 space-y-1">
-                <div className="text-[11px] font-mono uppercase text-text-muted">Part A • Fixed Gross</div>
-                <div className="text-2xl font-bold font-mono tabular-nums text-teal-600 dark:text-teal-400">
+                <div className="text-xs font-semibold uppercase tracking-wider text-text-muted">Part A • Fixed Gross</div>
+                <div className="text-2xl font-bold tabular-nums text-teal-600 dark:text-teal-400">
                   {formatINR(activePayslip.ctc_breakup.part_a_annual)}
                 </div>
-                <div className="text-[11px] font-mono text-text-muted">{formatINR(activePayslip.ctc_breakup.part_a_monthly)} / mo</div>
+                <div className="text-[11px] tabular-nums text-text-muted">{formatINR(activePayslip.ctc_breakup.part_a_monthly)} / mo</div>
               </Card>
               <Card className="p-4 bg-white dark:bg-[#111318] border border-[#E6E4DD] dark:border-zinc-800 space-y-1">
-                <div className="text-[11px] font-mono uppercase text-text-muted">Part B • Retirals & Insurance</div>
-                <div className="text-2xl font-bold font-mono tabular-nums">{formatINR(activePayslip.ctc_breakup.part_b_annual)}</div>
-                <div className="text-[11px] font-mono text-text-muted">{formatINR(activePayslip.ctc_breakup.part_b_monthly)} / mo</div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-text-muted">Part B • Retirals & Insurance</div>
+                <div className="text-2xl font-bold tabular-nums">{formatINR(activePayslip.ctc_breakup.part_b_annual)}</div>
+                <div className="text-[11px] tabular-nums text-text-muted">{formatINR(activePayslip.ctc_breakup.part_b_monthly)} / mo</div>
               </Card>
               <Card className="p-4 bg-white dark:bg-[#111318] border border-[#E6E4DD] dark:border-zinc-800 space-y-1">
-                <div className="text-[11px] font-mono uppercase text-text-muted">Part C • Variable Pay</div>
-                <div className="text-2xl font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                <div className="text-xs font-semibold uppercase tracking-wider text-text-muted">Part C • Variable Pay</div>
+                <div className="text-2xl font-bold tabular-nums text-amber-600 dark:text-amber-400">
                   {formatINR(activePayslip.ctc_breakup.part_c_annual)}
                 </div>
-                <div className="text-[11px] font-mono text-text-muted">{activePayslip.ctc_breakup.variable_pay_pct}% of Total CTC</div>
+                <div className="text-[11px] tabular-nums text-text-muted">{activePayslip.ctc_breakup.variable_pay_pct}% of Total CTC</div>
               </Card>
             </div>
 
@@ -1180,7 +1180,7 @@ export const PayrollPage: React.FC = () => {
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-[#E6E4DD] dark:border-zinc-800 bg-subtle/60 dark:bg-white/[0.03] text-[10px] font-mono uppercase text-text-muted">
+                    <tr className="border-b border-[#E6E4DD] dark:border-zinc-800 bg-subtle/60 dark:bg-white/[0.03] text-xs font-semibold uppercase tracking-wider text-text-muted">
                       <th className="py-3 px-5">Compensation Component</th>
                       <th className="py-3 px-5">Statutory Formula / Basis</th>
                       <th className="py-3 px-5 text-right">Monthly (₹)</th>
@@ -1189,38 +1189,38 @@ export const PayrollPage: React.FC = () => {
                   </thead>
                   <tbody className="divide-y divide-[#E6E4DD] dark:divide-zinc-800">
                     <tr className="bg-subtle/30 dark:bg-white/[0.02]">
-                      <td colSpan={4} className="py-2 px-5 text-[10px] font-mono font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-400">
+                      <td colSpan={4} className="py-2 px-5 text-xs font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-400">
                         Part A — Fixed Gross Compensation
                       </td>
                     </tr>
-                    <tr><td className="py-2.5 px-5 font-medium">Basic Salary</td><td className="py-2.5 px-5 font-mono text-text-muted">{activePayslip.basic_pct}% of Fixed Gross</td><td className="py-2.5 px-5 text-right font-mono tabular-nums">{formatINR(activePayslip.ctc_breakup.basic_fixed_monthly)}</td><td className="py-2.5 px-5 text-right font-mono tabular-nums">{formatINR(activePayslip.ctc_breakup.basic_fixed_annual)}</td></tr>
-                    <tr><td className="py-2.5 px-5 font-medium">House Rent Allowance (HRA)</td><td className="py-2.5 px-5 font-mono text-text-muted">{activePayslip.hra_pct}% of Basic ({activePayslip.is_metro ? 'Metro' : 'Non-Metro'})</td><td className="py-2.5 px-5 text-right font-mono tabular-nums">{formatINR(activePayslip.ctc_breakup.hra_fixed_monthly)}</td><td className="py-2.5 px-5 text-right font-mono tabular-nums">{formatINR(activePayslip.ctc_breakup.hra_fixed_annual)}</td></tr>
-                    <tr><td className="py-2.5 px-5 font-medium">Leave Travel Allowance (LTA)</td><td className="py-2.5 px-5 font-mono text-text-muted">Exempt under Sec 10(5)</td><td className="py-2.5 px-5 text-right font-mono tabular-nums">{formatINR(activePayslip.ctc_breakup.lta_fixed_monthly)}</td><td className="py-2.5 px-5 text-right font-mono tabular-nums">{formatINR(activePayslip.ctc_breakup.lta_fixed_annual)}</td></tr>
-                    <tr><td className="py-2.5 px-5 font-medium">Special / FBP Allowance</td><td className="py-2.5 px-5 font-mono text-text-muted">Fixed Gross balancing figure</td><td className="py-2.5 px-5 text-right font-mono tabular-nums">{formatINR(activePayslip.ctc_breakup.special_fixed_monthly)}</td><td className="py-2.5 px-5 text-right font-mono tabular-nums">{formatINR(activePayslip.ctc_breakup.special_fixed_annual)}</td></tr>
-                    <tr className="bg-emerald-500/[0.04] font-semibold"><td className="py-2.5 px-5">Subtotal Part A (Fixed Gross)</td><td className="py-2.5 px-5 font-mono text-text-muted">100% Fixed Monthly Cash</td><td className="py-2.5 px-5 text-right font-mono tabular-nums">{formatINR(activePayslip.ctc_breakup.part_a_monthly)}</td><td className="py-2.5 px-5 text-right font-mono tabular-nums">{formatINR(activePayslip.ctc_breakup.part_a_annual)}</td></tr>
+                    <tr><td className="py-2.5 px-5 font-medium">Basic Salary</td><td className="py-2.5 px-5 text-text-muted">{activePayslip.basic_pct}% of Fixed Gross</td><td className="py-2.5 px-5 text-right tabular-nums">{formatINR(activePayslip.ctc_breakup.basic_fixed_monthly)}</td><td className="py-2.5 px-5 text-right tabular-nums">{formatINR(activePayslip.ctc_breakup.basic_fixed_annual)}</td></tr>
+                    <tr><td className="py-2.5 px-5 font-medium">House Rent Allowance (HRA)</td><td className="py-2.5 px-5 text-text-muted">{activePayslip.hra_pct}% of Basic ({activePayslip.is_metro ? 'Metro' : 'Non-Metro'})</td><td className="py-2.5 px-5 text-right tabular-nums">{formatINR(activePayslip.ctc_breakup.hra_fixed_monthly)}</td><td className="py-2.5 px-5 text-right tabular-nums">{formatINR(activePayslip.ctc_breakup.hra_fixed_annual)}</td></tr>
+                    <tr><td className="py-2.5 px-5 font-medium">Leave Travel Allowance (LTA)</td><td className="py-2.5 px-5 text-text-muted">Exempt under Sec 10(5)</td><td className="py-2.5 px-5 text-right tabular-nums">{formatINR(activePayslip.ctc_breakup.lta_fixed_monthly)}</td><td className="py-2.5 px-5 text-right tabular-nums">{formatINR(activePayslip.ctc_breakup.lta_fixed_annual)}</td></tr>
+                    <tr><td className="py-2.5 px-5 font-medium">Special / FBP Allowance</td><td className="py-2.5 px-5 text-text-muted">Fixed Gross balancing figure</td><td className="py-2.5 px-5 text-right tabular-nums">{formatINR(activePayslip.ctc_breakup.special_fixed_monthly)}</td><td className="py-2.5 px-5 text-right tabular-nums">{formatINR(activePayslip.ctc_breakup.special_fixed_annual)}</td></tr>
+                    <tr className="bg-emerald-500/[0.04] font-semibold"><td className="py-2.5 px-5">Subtotal Part A (Fixed Gross)</td><td className="py-2.5 px-5 text-text-muted">100% Fixed Monthly Cash</td><td className="py-2.5 px-5 text-right tabular-nums">{formatINR(activePayslip.ctc_breakup.part_a_monthly)}</td><td className="py-2.5 px-5 text-right tabular-nums">{formatINR(activePayslip.ctc_breakup.part_a_annual)}</td></tr>
 
                     <tr className="bg-subtle/30 dark:bg-white/[0.02]">
-                      <td colSpan={4} className="py-2 px-5 text-[10px] font-mono font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-400">
+                      <td colSpan={4} className="py-2 px-5 text-xs font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-400">
                         Part B — Employer Retirals & Insurance Benefits
                       </td>
                     </tr>
-                    <tr><td className="py-2.5 px-5 font-medium">Employer EPF Contribution</td><td className="py-2.5 px-5 font-mono text-text-muted">{activePayslip.pf_capped ? 'Capped at ₹1,800/mo' : '12% of Basic Salary'}</td><td className="py-2.5 px-5 text-right font-mono tabular-nums">{formatINR(activePayslip.ctc_breakup.employer_pf_monthly)}</td><td className="py-2.5 px-5 text-right font-mono tabular-nums">{formatINR(activePayslip.ctc_breakup.employer_pf_annual)}</td></tr>
-                    <tr><td className="py-2.5 px-5 font-medium">Gratuity Provision</td><td className="py-2.5 px-5 font-mono text-text-muted">4.81% of Basic (15/26 × Basic)</td><td className="py-2.5 px-5 text-right font-mono tabular-nums">{formatINR(activePayslip.ctc_breakup.gratuity_monthly)}</td><td className="py-2.5 px-5 text-right font-mono tabular-nums">{formatINR(activePayslip.ctc_breakup.gratuity_annual)}</td></tr>
-                    <tr><td className="py-2.5 px-5 font-medium">Group Medical & Term Insurance</td><td className="py-2.5 px-5 font-mono text-text-muted">Employer-funded GMC + GTL cover</td><td className="py-2.5 px-5 text-right font-mono tabular-nums">{formatINR(activePayslip.ctc_breakup.insurance_monthly)}</td><td className="py-2.5 px-5 text-right font-mono tabular-nums">{formatINR(activePayslip.ctc_breakup.insurance_annual)}</td></tr>
-                    <tr className="bg-sky-500/[0.04] font-semibold"><td className="py-2.5 px-5">Subtotal Part B (Retirals & Benefits)</td><td className="py-2.5 px-5 font-mono text-text-muted">Statutory & Insurance</td><td className="py-2.5 px-5 text-right font-mono tabular-nums">{formatINR(activePayslip.ctc_breakup.part_b_monthly)}</td><td className="py-2.5 px-5 text-right font-mono tabular-nums">{formatINR(activePayslip.ctc_breakup.part_b_annual)}</td></tr>
+                    <tr><td className="py-2.5 px-5 font-medium">Employer EPF Contribution</td><td className="py-2.5 px-5 text-text-muted">{activePayslip.pf_capped ? 'Capped at ₹1,800/mo' : '12% of Basic Salary'}</td><td className="py-2.5 px-5 text-right tabular-nums">{formatINR(activePayslip.ctc_breakup.employer_pf_monthly)}</td><td className="py-2.5 px-5 text-right tabular-nums">{formatINR(activePayslip.ctc_breakup.employer_pf_annual)}</td></tr>
+                    <tr><td className="py-2.5 px-5 font-medium">Gratuity Provision</td><td className="py-2.5 px-5 text-text-muted">4.81% of Basic (15/26 × Basic)</td><td className="py-2.5 px-5 text-right tabular-nums">{formatINR(activePayslip.ctc_breakup.gratuity_monthly)}</td><td className="py-2.5 px-5 text-right tabular-nums">{formatINR(activePayslip.ctc_breakup.gratuity_annual)}</td></tr>
+                    <tr><td className="py-2.5 px-5 font-medium">Group Medical & Term Insurance</td><td className="py-2.5 px-5 text-text-muted">Employer-funded GMC + GTL cover</td><td className="py-2.5 px-5 text-right tabular-nums">{formatINR(activePayslip.ctc_breakup.insurance_monthly)}</td><td className="py-2.5 px-5 text-right tabular-nums">{formatINR(activePayslip.ctc_breakup.insurance_annual)}</td></tr>
+                    <tr className="bg-sky-500/[0.04] font-semibold"><td className="py-2.5 px-5">Subtotal Part B (Retirals & Benefits)</td><td className="py-2.5 px-5 text-text-muted">Statutory & Insurance</td><td className="py-2.5 px-5 text-right tabular-nums">{formatINR(activePayslip.ctc_breakup.part_b_monthly)}</td><td className="py-2.5 px-5 text-right tabular-nums">{formatINR(activePayslip.ctc_breakup.part_b_annual)}</td></tr>
 
                     <tr className="bg-subtle/30 dark:bg-white/[0.02]">
-                      <td colSpan={4} className="py-2 px-5 text-[10px] font-mono font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                      <td colSpan={4} className="py-2 px-5 text-xs font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400">
                         Part C — Variable Pay / Performance Bonus
                       </td>
                     </tr>
-                    <tr><td className="py-2.5 px-5 font-medium">Performance Linked Variable Pay</td><td className="py-2.5 px-5 font-mono text-text-muted">{activePayslip.ctc_breakup.variable_pay_pct}% of Total CTC</td><td className="py-2.5 px-5 text-right font-mono tabular-nums">{formatINR(activePayslip.ctc_breakup.part_c_monthly)}</td><td className="py-2.5 px-5 text-right font-mono tabular-nums">{formatINR(activePayslip.ctc_breakup.part_c_annual)}</td></tr>
+                    <tr><td className="py-2.5 px-5 font-medium">Performance Linked Variable Pay</td><td className="py-2.5 px-5 text-text-muted">{activePayslip.ctc_breakup.variable_pay_pct}% of Total CTC</td><td className="py-2.5 px-5 text-right tabular-nums">{formatINR(activePayslip.ctc_breakup.part_c_monthly)}</td><td className="py-2.5 px-5 text-right tabular-nums">{formatINR(activePayslip.ctc_breakup.part_c_annual)}</td></tr>
 
                     <tr className="bg-[#111318] dark:bg-white/[0.06] text-white font-bold">
                       <td className="py-3.5 px-5 text-sm">Total Cost to Company (Part A + B + C)</td>
-                      <td className="py-3.5 px-5 font-mono text-[11px] text-zinc-300">Annualized Offer CTC</td>
-                      <td className="py-3.5 px-5 text-right font-mono text-sm tabular-nums text-zinc-200">{formatINR(activePayslip.ctc_breakup.annual_ctc / 12)}</td>
-                      <td className="py-3.5 px-5 text-right font-mono text-base tabular-nums text-emerald-400">{formatINR(activePayslip.ctc_breakup.annual_ctc)}</td>
+                      <td className="py-3.5 px-5 text-xs text-zinc-300 font-normal">Annualized Offer CTC</td>
+                      <td className="py-3.5 px-5 text-right text-sm tabular-nums text-zinc-200">{formatINR(activePayslip.ctc_breakup.annual_ctc / 12)}</td>
+                      <td className="py-3.5 px-5 text-right text-base tabular-nums text-emerald-400">{formatINR(activePayslip.ctc_breakup.annual_ctc)}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -1350,26 +1350,26 @@ export const PayrollPage: React.FC = () => {
           <div className="max-w-5xl mx-auto space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <Card className="p-4 bg-white dark:bg-[#111318] border border-[#E6E4DD] dark:border-zinc-800 space-y-1">
-                <div className="text-[11px] font-mono uppercase text-text-muted">Total Bank NEFT Payout</div>
-                <div className="text-2xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+                <div className="text-xs font-semibold uppercase tracking-wider text-text-muted">Total Bank NEFT Payout</div>
+                <div className="text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
                   {formatINR(bankSummaryTotals.net)}
                 </div>
-                <div className="text-[11px] font-mono text-text-muted">{monthBatchPayslips.length} employee transfers</div>
+                <div className="text-[11px] text-text-muted">{monthBatchPayslips.length} employee transfers</div>
               </Card>
               <Card className="p-4 bg-white dark:bg-[#111318] border border-[#E6E4DD] dark:border-zinc-800 space-y-1">
-                <div className="text-[11px] font-mono uppercase text-text-muted">EPF Remittance (EE + ER)</div>
-                <div className="text-2xl font-bold font-mono tabular-nums">{formatINR(bankSummaryTotals.eePf + bankSummaryTotals.erPf)}</div>
-                <div className="text-[11px] font-mono text-text-muted">EE {formatINR(bankSummaryTotals.eePf)} + ER {formatINR(bankSummaryTotals.erPf)}</div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-text-muted">EPF Remittance (EE + ER)</div>
+                <div className="text-2xl font-bold tabular-nums">{formatINR(bankSummaryTotals.eePf + bankSummaryTotals.erPf)}</div>
+                <div className="text-[11px] tabular-nums text-text-muted">EE {formatINR(bankSummaryTotals.eePf)} + ER {formatINR(bankSummaryTotals.erPf)}</div>
               </Card>
               <Card className="p-4 bg-white dark:bg-[#111318] border border-[#E6E4DD] dark:border-zinc-800 space-y-1">
-                <div className="text-[11px] font-mono uppercase text-text-muted">Income Tax (TDS Ch. 24Q)</div>
-                <div className="text-2xl font-bold font-mono tabular-nums">{formatINR(bankSummaryTotals.tds)}</div>
-                <div className="text-[11px] font-mono text-text-muted">TAN: {activePayslip.company_statutory.company_tan}</div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-text-muted">Income Tax (TDS Ch. 24Q)</div>
+                <div className="text-2xl font-bold tabular-nums">{formatINR(bankSummaryTotals.tds)}</div>
+                <div className="text-[11px] text-text-muted">TAN: <span className="font-mono">{activePayslip.company_statutory.company_tan}</span></div>
               </Card>
               <Card className="p-4 bg-white dark:bg-[#111318] border border-[#E6E4DD] dark:border-zinc-800 space-y-1">
-                <div className="text-[11px] font-mono uppercase text-text-muted">Karnataka PT + ESI</div>
-                <div className="text-2xl font-bold font-mono tabular-nums">{formatINR(bankSummaryTotals.pt + bankSummaryTotals.esi)}</div>
-                <div className="text-[11px] font-mono text-text-muted">PT {formatINR(bankSummaryTotals.pt)} • ESI {formatINR(bankSummaryTotals.esi)}</div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-text-muted">Karnataka PT + ESI</div>
+                <div className="text-2xl font-bold tabular-nums">{formatINR(bankSummaryTotals.pt + bankSummaryTotals.esi)}</div>
+                <div className="text-[11px] tabular-nums text-text-muted">PT {formatINR(bankSummaryTotals.pt)} • ESI {formatINR(bankSummaryTotals.esi)}</div>
               </Card>
             </div>
 
@@ -1416,7 +1416,7 @@ export const PayrollPage: React.FC = () => {
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-[#E6E4DD] dark:border-zinc-800 bg-subtle/60 text-[10px] font-mono uppercase text-text-muted">
+                    <tr className="border-b border-[#E6E4DD] dark:border-zinc-800 bg-subtle/60 text-xs font-semibold uppercase tracking-wider text-text-muted">
                       <th className="py-3 px-4">Employee</th>
                       <th className="py-3 px-4">Bank & Account</th>
                       <th className="py-3 px-4">IFSC / UAN</th>
@@ -1429,7 +1429,7 @@ export const PayrollPage: React.FC = () => {
                     {monthBatchPayslips.map((p) => (
                       <tr key={p.id} className="hover:bg-subtle/30">
                         <td className="py-2.5 px-4">
-                          <div className="font-medium text-text-primary">{p.employee_code} • {p.employee_name}</div>
+                          <div className="font-medium text-text-primary"><span className="font-mono text-[11px]">{p.employee_code}</span> • {p.employee_name}</div>
                           <div className="text-[10px] font-mono text-text-muted">PAN: {p.pan_number}</div>
                         </td>
                         <td className="py-2.5 px-4">
@@ -1440,13 +1440,13 @@ export const PayrollPage: React.FC = () => {
                           <div>{p.ifsc_code}</div>
                           <div className="text-[10px] text-text-muted">UAN: {p.uan_number}</div>
                         </td>
-                        <td className="py-2.5 px-4 text-right font-mono tabular-nums">
+                        <td className="py-2.5 px-4 text-right tabular-nums">
                           {formatINR(p.pf_deduction + p.ctc_breakup.employer_pf_monthly)}
                         </td>
-                        <td className="py-2.5 px-4 text-right font-mono tabular-nums">
+                        <td className="py-2.5 px-4 text-right tabular-nums">
                           {formatINR(p.pt_deduction)} / {formatINR(p.tax_deduction)}
                         </td>
-                        <td className="py-2.5 px-4 text-right font-mono font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                        <td className="py-2.5 px-4 text-right font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
                           {formatINR(p.net_salary)}
                         </td>
                       </tr>
@@ -1458,7 +1458,7 @@ export const PayrollPage: React.FC = () => {
           </div>
         )}
 
-        <div className="no-print max-w-5xl mx-auto flex items-center gap-2 text-[11px] font-mono text-text-muted">
+        <div className="no-print max-w-5xl mx-auto flex items-center gap-2 text-[11px] text-text-muted">
           <ShieldCheck size={13} className="text-teal-600 shrink-0" />
           <span>
             RBAC enforced: Admin & HR can run batches, export NEFT/ECR, and recalculate all employee CTC profiles; Managers & Employees view their own records.

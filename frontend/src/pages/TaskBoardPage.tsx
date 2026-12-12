@@ -570,7 +570,7 @@ export const TaskBoardPage: React.FC = () => {
           </div>
         </div>
 
-        <span className="text-[11px] font-mono text-text-muted tabular-nums">
+        <span className="text-[11px] text-text-muted tabular-nums">
           Showing {filteredTasks.length} of {tasks.length} tasks
         </span>
       </div>
@@ -751,7 +751,7 @@ export const TaskBoardPage: React.FC = () => {
           <div className="rounded-xl border border-[#E6E4DD] dark:border-zinc-800 bg-white dark:bg-[#111318] overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-[#E6E4DD] dark:border-zinc-800 bg-subtle/60 text-[10px] font-mono uppercase tracking-wider text-text-muted">
+                <tr className="border-b border-[#E6E4DD] dark:border-zinc-800 bg-subtle/60 text-xs font-semibold uppercase tracking-wider text-text-muted">
                   <th className="py-3 px-4">Task</th>
                   <th className="py-3 px-4">Project</th>
                   <th className="py-3 px-4">Assignee</th>
@@ -855,7 +855,7 @@ export const TaskBoardPage: React.FC = () => {
             <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[10px] font-mono uppercase text-text-muted mb-1">Status</label>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-1">Status</label>
                   <select
                     disabled={!canUpdateTask(detailTask)}
                     value={normalizeStatus(detailTask.status)}
@@ -869,7 +869,7 @@ export const TaskBoardPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-[10px] font-mono uppercase text-text-muted mb-1">Priority</label>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-1">Priority</label>
                   <select
                     disabled={!canManageAll}
                     value={detailTask.priority}
@@ -884,7 +884,7 @@ export const TaskBoardPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-[10px] font-mono uppercase text-text-muted mb-1">Assignee</label>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-1">Assignee</label>
                   <select
                     disabled={!canManageAll}
                     value={detailTask.assignee_id || 0}
@@ -899,7 +899,7 @@ export const TaskBoardPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-[10px] font-mono uppercase text-text-muted mb-1">Project</label>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-1">Project</label>
                   <select
                     disabled={!canManageAll}
                     value={detailTask.project_id || 0}
@@ -914,18 +914,18 @@ export const TaskBoardPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-[10px] font-mono uppercase text-text-muted mb-1">Due Date</label>
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-1">Due Date</label>
                   <input
                     type="date"
                     disabled={!canManageAll}
                     value={detailTask.due_date ? detailTask.due_date.slice(0, 10) : ''}
                     onChange={(e) => handlePatchTask(detailTask.id, { due_date: e.target.value })}
-                    className="w-full bg-canvas border border-[#E6E4DD] dark:border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs font-mono"
+                    className="w-full bg-canvas border border-[#E6E4DD] dark:border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs tabular-nums"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[10px] font-mono uppercase text-text-muted mb-1">
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-1">
                     Log Hours (Est: {detailTask.estimated_hours}h)
                   </label>
                   <div className="flex gap-1">
@@ -936,7 +936,7 @@ export const TaskBoardPage: React.FC = () => {
                       disabled={!canUpdateTask(detailTask)}
                       value={loggedHoursInput}
                       onChange={(e) => setLoggedHoursInput(e.target.value)}
-                      className="w-full bg-canvas border border-[#E6E4DD] dark:border-zinc-800 rounded-lg px-2 py-1.5 text-xs font-mono"
+                      className="w-full bg-canvas border border-[#E6E4DD] dark:border-zinc-800 rounded-lg px-2 py-1.5 text-xs tabular-nums"
                     />
                     {canUpdateTask(detailTask) && (
                       <Button variant="secondary" size="sm" onClick={handleSaveLoggedHours}>
@@ -955,7 +955,7 @@ export const TaskBoardPage: React.FC = () => {
 
               {/* Subtasks Checklist */}
               <div className="space-y-2.5 pt-3 border-t border-[#E6E4DD] dark:border-zinc-800">
-                <div className="flex items-center justify-between text-[10px] font-mono uppercase text-text-muted">
+                <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-text-muted">
                   <span>Subtasks ({(detailTask.subtasks || []).filter((s) => s.completed).length}/{(detailTask.subtasks || []).length})</span>
                 </div>
                 <div className="space-y-1.5">
@@ -1001,7 +1001,7 @@ export const TaskBoardPage: React.FC = () => {
 
               {/* Comments */}
               <div className="space-y-2.5 pt-3 border-t border-[#E6E4DD] dark:border-zinc-800">
-                <div className="flex items-center space-x-1.5 text-[10px] font-mono uppercase text-text-muted">
+                <div className="flex items-center space-x-1.5 text-xs font-semibold uppercase tracking-wider text-text-muted">
                   <MessageSquare size={12} />
                   <span>Comments ({detailComments.length})</span>
                 </div>
@@ -1011,9 +1011,9 @@ export const TaskBoardPage: React.FC = () => {
                   ) : (
                     detailComments.map((c) => (
                       <div key={c.id} className="p-2.5 rounded-lg bg-canvas border border-[#E6E4DD] dark:border-zinc-800">
-                        <div className="flex items-center justify-between text-[10px] font-mono text-text-muted">
+                        <div className="flex items-center justify-between text-[11px] text-text-muted">
                           <span className="font-semibold text-text-primary">{c.user_name}</span>
-                          <span>{c.created_at ? new Date(c.created_at).toLocaleString() : ''}</span>
+                          <span className="tabular-nums">{c.created_at ? new Date(c.created_at).toLocaleString() : ''}</span>
                         </div>
                         <p className="mt-1 text-text-primary">{c.content}</p>
                       </div>
@@ -1037,8 +1037,8 @@ export const TaskBoardPage: React.FC = () => {
 
               {/* Activity History */}
               <div className="space-y-2 pt-3 border-t border-[#E6E4DD] dark:border-zinc-800">
-                <div className="text-[10px] font-mono uppercase text-text-muted">Activity History</div>
-                <div className="space-y-1 max-h-32 overflow-y-auto text-[11px] font-mono text-text-muted">
+                <div className="text-xs font-semibold uppercase tracking-wider text-text-muted">Activity History</div>
+                <div className="space-y-1 max-h-32 overflow-y-auto text-[11px] text-text-muted">
                   {detailActivities.length === 0 ? (
                     <div>Task created.</div>
                   ) : (
@@ -1054,7 +1054,7 @@ export const TaskBoardPage: React.FC = () => {
 
             {canManageAll && (
               <div className="px-5 py-3 border-t border-[#E6E4DD] dark:border-zinc-800 flex justify-between items-center shrink-0 bg-subtle/40">
-                <span className="text-[11px] text-text-muted font-mono">
+                <span className="text-[11px] text-text-muted tabular-nums">
                   <Calendar size={11} className="inline mr-1" />
                   Created {new Date(detailTask.created_at).toLocaleDateString()}
                 </span>

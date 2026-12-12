@@ -432,7 +432,7 @@ export const KnowledgeChatPage: React.FC = () => {
             <div className="flex items-center justify-between">
               <div className="flex items-center space-x-2">
                 <Layers size={14} className="text-text-muted" strokeWidth={1.75} />
-                <h2 className="text-xs font-semibold text-text-primary tracking-wide uppercase font-mono">
+                <h2 className="text-xs font-semibold text-text-primary tracking-wider uppercase font-sans">
                   Knowledge Index
                 </h2>
                 <Badge tone="neutral">{documents.length}</Badge>
@@ -476,7 +476,7 @@ export const KnowledgeChatPage: React.FC = () => {
           <div className="flex-1 overflow-y-auto p-3 space-y-2">
             {/* Semantic Chunk Search Matches */}
             {isSearching && (
-              <div className="p-3 text-xs text-text-muted font-mono flex items-center gap-2">
+              <div className="p-3 text-xs text-text-muted flex items-center gap-2">
                 <Loader2 size={13} className="animate-spin text-indigo-500" />
                 <span>Searching vector index...</span>
               </div>
@@ -484,7 +484,7 @@ export const KnowledgeChatPage: React.FC = () => {
 
             {searchResults && searchResults.chunks.length > 0 && (
               <div className="space-y-1.5 pb-2 mb-2 border-b border-border">
-                <div className="text-[10px] font-mono uppercase tracking-wider text-indigo-500 px-1">
+                <div className="text-xs font-semibold uppercase tracking-wider text-indigo-500 px-1">
                   Matching Excerpts ({searchResults.chunks.length})
                 </div>
                 {searchResults.chunks.slice(0, 4).map((ch) => (
@@ -494,7 +494,7 @@ export const KnowledgeChatPage: React.FC = () => {
                     onClick={() => handleOpenByFilename(ch.filename)}
                     className="w-full text-left p-2.5 rounded-lg bg-indigo-500/5 border border-indigo-500/20 hover:border-indigo-500/40 transition-colors space-y-1 cursor-pointer"
                   >
-                    <div className="flex items-center justify-between text-[10px] font-mono text-indigo-600 dark:text-indigo-400">
+                    <div className="flex items-center justify-between text-[11px] font-mono text-indigo-600 dark:text-indigo-400">
                       <span className="truncate">{ch.filename}</span>
                       <span>Pg {ch.page}</span>
                     </div>
@@ -541,7 +541,7 @@ export const KnowledgeChatPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="mt-2.5 pt-2 border-t border-border flex items-center justify-between text-[10px] font-mono text-text-muted tabular-nums">
+                  <div className="mt-2.5 pt-2 border-t border-border flex items-center justify-between text-[11px] text-text-muted tabular-nums">
                     <Badge tone="neutral">{doc.category}</Badge>
                     <span>
                       {doc.chunk_count} chunks • {formatFileSize(doc.file_size)}
@@ -552,10 +552,10 @@ export const KnowledgeChatPage: React.FC = () => {
             )}
           </div>
 
-          <div className="p-3 border-t border-border bg-surface text-[10px] font-mono text-text-muted flex items-center justify-between">
+          <div className="p-3 border-t border-border bg-surface text-[11px] text-text-muted flex items-center justify-between">
             <span className="flex items-center space-x-1.5 truncate">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-              <span className="truncate">Tenant isolated: org_id={user?.org_id}</span>
+              <span className="truncate font-mono text-[10px]">org_id={user?.org_id}</span>
             </span>
             <span>Click doc to inspect</span>
           </div>
@@ -580,7 +580,7 @@ export const KnowledgeChatPage: React.FC = () => {
                   </div>
 
                   <div className="pt-3 border-t border-border text-left">
-                    <span className="text-[10px] font-mono uppercase tracking-wider text-text-muted block mb-2.5">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-text-muted block mb-2.5">
                       Suggested Company Questions
                     </span>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -609,10 +609,10 @@ export const KnowledgeChatPage: React.FC = () => {
                     key={msg.id}
                     className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
                   >
-                    <div className="flex items-center space-x-2 mb-1 text-[11px] font-mono text-text-muted">
+                    <div className="flex items-center space-x-2 mb-1 text-[11px] text-text-muted">
                       <span>{msg.role === 'user' ? 'You' : 'SmartCorp Grounded AI'}</span>
                       <span>•</span>
-                      <span>{msg.timestamp}</span>
+                      <span className="tabular-nums">{msg.timestamp}</span>
                     </div>
 
                     <div
@@ -627,7 +627,7 @@ export const KnowledgeChatPage: React.FC = () => {
                       ) : (
                         <div className="space-y-3">
                           {msg.has_evidence === false && (
-                            <div className="p-2.5 rounded-md bg-amber-500/10 border border-amber-500/25 text-amber-600 dark:text-amber-300 text-[11px] font-mono">
+                            <div className="p-2.5 rounded-md bg-amber-500/10 border border-amber-500/25 text-amber-600 dark:text-amber-300 text-xs">
                               No supporting information found in uploaded company documents.
                             </div>
                           )}
@@ -639,7 +639,7 @@ export const KnowledgeChatPage: React.FC = () => {
                           {/* Referenced Documents (Click to Open) */}
                           {msg.related_documents && msg.related_documents.length > 0 && (
                             <div className="pt-3 border-t border-border">
-                              <div className="text-[10px] font-mono uppercase tracking-wider text-text-muted mb-1.5">
+                              <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-1.5">
                                 Referenced Documents
                               </div>
                               <div className="flex flex-wrap gap-1.5">
@@ -660,7 +660,7 @@ export const KnowledgeChatPage: React.FC = () => {
 
                           {msg.citations && msg.citations.length > 0 && (
                             <div className="pt-3 border-t border-border">
-                              <div className="flex items-center space-x-1.5 text-[10px] font-mono uppercase tracking-wider text-text-muted mb-2">
+                              <div className="flex items-center space-x-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-2">
                                 <FileCheck2 size={12} className="text-emerald-500" strokeWidth={1.75} />
                                 <span>Verified Source Excerpts ({msg.citations.length})</span>
                               </div>
@@ -685,14 +685,14 @@ export const KnowledgeChatPage: React.FC = () => {
 
               {isSubmitting && (
                 <div className="flex flex-col items-start">
-                  <div className="flex items-center space-x-2 mb-1 text-[11px] font-mono text-text-muted">
+                  <div className="flex items-center space-x-2 mb-1 text-[11px] text-text-muted">
                     <span>SmartCorp Grounded AI</span>
                     <span>•</span>
                     <span>Searching</span>
                   </div>
                   <div className="rounded-xl p-4 bg-surface border border-border flex items-center space-x-2.5 text-xs text-text-muted">
                     <Loader2 size={14} className="animate-spin text-indigo-500" />
-                    <span className="font-mono">Retrieving tenant-verified chunks & citations...</span>
+                    <span>Retrieving tenant-verified chunks & citations...</span>
                   </div>
                 </div>
               )}
@@ -705,7 +705,7 @@ export const KnowledgeChatPage: React.FC = () => {
           <div className="p-4 sm:p-5 border-t border-border bg-surface shrink-0">
             <div className="max-w-3xl mx-auto w-full space-y-2.5">
               <div className="flex items-center space-x-1.5 overflow-x-auto pb-1">
-                <span className="text-[10px] font-mono uppercase tracking-wider text-text-muted shrink-0 mr-1">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-text-muted shrink-0 mr-1">
                   Quick Ask:
                 </span>
                 {PROMPT_CHIPS.map((chip, idx) => (
@@ -746,7 +746,7 @@ export const KnowledgeChatPage: React.FC = () => {
                 </button>
               </form>
 
-              <div className="flex items-center justify-between text-[10px] font-mono text-text-muted px-1">
+              <div className="flex items-center justify-between text-[11px] text-text-muted px-1">
                 <span>Strictly grounded in uploaded tenant documents</span>
                 <span>Role: {user?.role}</span>
               </div>
@@ -769,7 +769,7 @@ export const KnowledgeChatPage: React.FC = () => {
         maxWidth="max-w-2xl"
       >
         {isLoadingDocDetail ? (
-          <div className="py-12 flex items-center justify-center space-x-2 text-xs font-mono text-text-muted">
+          <div className="py-12 flex items-center justify-center space-x-2 text-xs text-text-muted">
             <Loader2 size={16} className="animate-spin text-indigo-500" />
             <span>Loading document pages...</span>
           </div>
@@ -779,7 +779,7 @@ export const KnowledgeChatPage: React.FC = () => {
           inspectedDoc && (
             <div className="space-y-4 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
-                <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-text-muted">
+                <div className="flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
                   <Badge tone="neutral">{inspectedDoc.chunk_count} chunks</Badge>
                   <Badge tone="neutral">{formatFileSize(inspectedDoc.file_size)}</Badge>
                   <span>Uploaded by {inspectedDoc.uploader_name}</span>
@@ -825,7 +825,7 @@ export const KnowledgeChatPage: React.FC = () => {
 
               {docSummary && (
                 <div className="p-3.5 rounded-lg bg-indigo-500/5 border border-indigo-500/25 space-y-1.5">
-                  <div className="text-[10px] font-mono uppercase tracking-wider text-indigo-500 font-semibold">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-indigo-500">
                     AI Document Summary
                   </div>
                   <div className="text-xs text-text-primary whitespace-pre-wrap leading-relaxed">
@@ -845,7 +845,7 @@ export const KnowledgeChatPage: React.FC = () => {
                       key={p.page}
                       className="p-3.5 rounded-lg bg-canvas border border-border space-y-1.5"
                     >
-                      <div className="text-[10px] font-mono uppercase text-text-muted">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
                         Page {p.page}
                       </div>
                       <p className="text-xs text-text-primary whitespace-pre-wrap leading-relaxed">
@@ -858,7 +858,7 @@ export const KnowledgeChatPage: React.FC = () => {
 
               {inspectedDoc.related_documents.length > 0 && (
                 <div className="pt-3 border-t border-border">
-                  <div className="text-[10px] font-mono uppercase tracking-wider text-text-muted mb-2">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-text-muted mb-2">
                     Related Knowledge Documents
                   </div>
                   <div className="flex flex-wrap gap-1.5">

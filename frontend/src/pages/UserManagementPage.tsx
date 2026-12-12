@@ -171,7 +171,7 @@ export const UserManagementPage: React.FC = () => {
             className="pl-8 pr-3 py-1.5 bg-canvas border border-border rounded-lg text-xs w-64"
           />
         </div>
-        <div className="text-[11px] font-mono text-text-muted flex items-center gap-1.5">
+        <div className="text-[11px] text-text-muted flex items-center gap-1.5">
           <Shield size={13} className="text-teal-600" />
           <span>Role changes & creations are logged in Audit Trail</span>
         </div>
@@ -186,7 +186,7 @@ export const UserManagementPage: React.FC = () => {
           <Card className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-border bg-subtle/60 text-[10px] font-mono uppercase text-text-muted">
+                <tr className="border-b border-border bg-subtle/60 text-xs font-semibold uppercase tracking-wider text-text-muted">
                   <th className="py-3 px-4">User</th>
                   <th className="py-3 px-4">Role</th>
                   <th className="py-3 px-4">Department</th>
@@ -203,7 +203,7 @@ export const UserManagementPage: React.FC = () => {
                         <Avatar name={u.name} userId={u.id} avatarUrl={u.avatar_url} size="sm" />
                         <div>
                           <div className="font-semibold text-text-primary">{u.name}</div>
-                          <div className="text-[11px] font-mono text-text-muted">{u.email}</div>
+                          <div className="text-[11px] text-text-muted">{u.email}</div>
                         </div>
                       </div>
                     </td>

@@ -102,7 +102,7 @@ export const TeamManagementPage: React.FC = () => {
           </select>
         </div>
 
-        <span className="text-[11px] font-mono text-text-muted">40h weekly capacity benchmark</span>
+        <span className="text-[11px] text-text-muted">40h weekly capacity benchmark</span>
       </div>
 
       <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
@@ -133,7 +133,7 @@ export const TeamManagementPage: React.FC = () => {
                           {member.id === user?.id && <Badge tone="neutral">You</Badge>}
                         </div>
                         <p className="text-[11px] text-text-muted truncate">{member.designation || member.role}</p>
-                        <p className="text-[10px] font-mono text-text-muted truncate">{member.email}</p>
+                        <p className="text-[11px] text-text-muted truncate">{member.email}</p>
                       </div>
                     </div>
                     <Badge tone={ROLE_TONE[member.role] || 'neutral'}>{member.role}</Badge>
@@ -144,13 +144,13 @@ export const TeamManagementPage: React.FC = () => {
                       <Briefcase size={12} />
                       <span>{member.department}</span>
                     </span>
-                    <span className="font-mono tabular-nums">
+                    <span className="tabular-nums">
                       {member.open_tasks} open {member.open_tasks === 1 ? 'task' : 'tasks'}
                     </span>
                   </div>
 
                   <div className="p-3 rounded-lg bg-canvas border border-border space-y-2">
-                    <div className="flex items-center justify-between text-[11px] font-mono">
+                    <div className="flex items-center justify-between text-[11px]">
                       <span className="text-text-muted">Active Workload</span>
                       <span className={`font-semibold tabular-nums flex items-center gap-1 ${overloaded ? 'text-rose-500' : 'text-emerald-600'}`}>
                         {overloaded ? <AlertTriangle size={11} /> : <CheckCircle2 size={11} />}

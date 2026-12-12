@@ -175,7 +175,7 @@ export const LoginPage: React.FC = () => {
       <div className="hidden lg:flex lg:w-[44%] bg-sidebar text-slate-100 p-10 flex-col border-r border-sidebar-border">
         <div className="flex flex-col space-y-1">
           <SmartCorpLogo variant="dark" size={36} />
-          <div className="text-[11px] font-mono text-slate-400 pl-[46px]">
+          <div className="text-xs font-sans text-slate-400 pl-[46px]">
             Enterprise Operations Suite
           </div>
         </div>
@@ -224,13 +224,13 @@ export const LoginPage: React.FC = () => {
                 <p className="text-xs text-text-muted mt-0.5">Enter your organization credentials below</p>
               </div>
               {warmupStatus === 'slow' && (
-                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 text-[10px] font-mono text-amber-700 dark:text-amber-300 shrink-0">
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 text-[11px] font-sans font-medium text-amber-700 dark:text-amber-300 shrink-0">
                   <Loader2 size={10} className="animate-spin" />
                   <span>Waking cloud workspace...</span>
                 </span>
               )}
               {showReadyPill && warmupStatus === 'ready' && (
-                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-[10px] font-mono text-emerald-700 dark:text-emerald-300 shrink-0">
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-[11px] font-sans font-medium text-emerald-700 dark:text-emerald-300 shrink-0">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                   <span>Workspace ready</span>
                 </span>
@@ -336,7 +336,7 @@ export const LoginPage: React.FC = () => {
               </button>
 
               {isSubmitting && slowLoginHint && (
-                <p className="text-[11px] font-mono text-amber-700 dark:text-amber-300 text-center">
+                <p className="text-[11px] font-sans text-amber-700 dark:text-amber-300 text-center">
                   Waking cloud server (~15s on first visit)...
                 </p>
               )}
@@ -366,7 +366,7 @@ export const LoginPage: React.FC = () => {
                         {account.role}
                       </span>
                     </div>
-                    <div className="text-[10px] font-mono text-text-muted truncate w-full">
+                    <div className="text-[11px] font-sans text-text-muted truncate w-full">
                       {account.email}
                     </div>
                   </button>

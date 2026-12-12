@@ -516,7 +516,7 @@ export const DashboardPage: React.FC = () => {
             <Badge tone="teal">{user?.role}</Badge>
             <Badge tone="neutral">{user?.department || 'Operations'}</Badge>
           </div>
-          <p className="text-xs text-text-muted font-mono">
+          <p className="text-xs text-text-muted font-sans">
             {todayFormatted} • {user?.org_name} Executive Overview
           </p>
         </div>
@@ -578,7 +578,7 @@ export const DashboardPage: React.FC = () => {
                 {isLoading && !summary ? (
                   <SkeletonBlock className="h-8 w-16" />
                 ) : (
-                  <div className="text-3xl font-bold font-mono tabular-nums text-text-primary">
+                  <div className="text-3xl font-bold tabular-nums text-text-primary">
                     {totalTasksCount}
                   </div>
                 )}
@@ -603,7 +603,7 @@ export const DashboardPage: React.FC = () => {
                 {isLoading && !summary ? (
                   <SkeletonBlock className="h-8 w-16" />
                 ) : (
-                  <div className="text-3xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+                  <div className="text-3xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
                     {computedKpis.completed}
                   </div>
                 )}
@@ -639,7 +639,7 @@ export const DashboardPage: React.FC = () => {
                   <SkeletonBlock className="h-8 w-16" />
                 ) : (
                   <div
-                    className={`text-3xl font-bold font-mono tabular-nums ${
+                    className={`text-3xl font-bold tabular-nums ${
                       computedKpis.overdue > 0
                         ? 'text-rose-600 dark:text-rose-400'
                         : 'text-text-primary'
@@ -669,13 +669,13 @@ export const DashboardPage: React.FC = () => {
                   <Layers size={16} strokeWidth={1.75} />
                 </div>
               </div>
-              {isLoading && !summary ? (
-                <SkeletonBlock className="h-8 w-16" />
-              ) : (
-                <div className="text-3xl font-bold font-mono tabular-nums text-text-primary">
-                  {computedKpis.activeProjects}
-                </div>
-              )}
+                {isLoading && !summary ? (
+                  <SkeletonBlock className="h-8 w-16" />
+                ) : (
+                  <div className="text-3xl font-bold tabular-nums text-text-primary">
+                    {computedKpis.activeProjects}
+                  </div>
+                )}
               <div className="flex items-center justify-between text-[11px] text-text-muted pt-1">
                 <span>{summary?.pending_approvals ?? 0} pending approvals</span>
                 <span className="inline-flex items-center gap-0.5 text-sky-600 font-medium group-hover:underline">
@@ -694,7 +694,7 @@ export const DashboardPage: React.FC = () => {
             <Card onClick={() => navigate('/team')} className="p-4 flex items-center justify-between">
               <div>
                 <div className="text-xs text-text-muted">Active Employees</div>
-                <div className="text-2xl font-bold font-mono mt-1">{summary.my_summary.total_employees}</div>
+                <div className="text-2xl font-bold tabular-nums mt-1">{summary.my_summary.total_employees}</div>
               </div>
               <Users size={20} className="text-teal-600" />
             </Card>
@@ -703,7 +703,7 @@ export const DashboardPage: React.FC = () => {
             <Card onClick={() => navigate('/approvals')} className="p-4 flex items-center justify-between">
               <div>
                 <div className="text-xs text-text-muted">Pending Leave Requests</div>
-                <div className="text-2xl font-bold font-mono text-amber-600 mt-1">
+                <div className="text-2xl font-bold tabular-nums text-amber-600 mt-1">
                   {summary.my_summary.hr_pending_leaves}
                 </div>
               </div>
@@ -730,7 +730,7 @@ export const DashboardPage: React.FC = () => {
             <Card onClick={() => navigate('/workspace')} className="p-4 flex items-center justify-between">
               <div>
                 <div className="text-xs text-text-muted">My Open Workload</div>
-                <div className="text-2xl font-bold font-mono mt-1">{summary.my_summary.my_open_hours}h</div>
+                <div className="text-2xl font-bold tabular-nums mt-1">{summary.my_summary.my_open_hours}h</div>
               </div>
               <Clock size={20} className="text-teal-600" />
             </Card>
@@ -739,7 +739,7 @@ export const DashboardPage: React.FC = () => {
             <Card onClick={() => navigate('/leaves')} className="p-4 flex items-center justify-between">
               <div>
                 <div className="text-xs text-text-muted">Available Leave Balance</div>
-                <div className="text-2xl font-bold font-mono text-emerald-600 mt-1">
+                <div className="text-2xl font-bold tabular-nums text-emerald-600 mt-1">
                   {summary.my_summary.my_leave_remaining}d
                 </div>
               </div>
@@ -750,7 +750,7 @@ export const DashboardPage: React.FC = () => {
             <Card onClick={() => navigate('/payroll')} className="p-4 flex items-center justify-between">
               <div>
                 <div className="text-xs text-text-muted">Latest Payslip</div>
-                <div className="text-sm font-semibold text-text-primary mt-1 font-mono">
+                <div className="text-sm font-semibold text-text-primary mt-1 tabular-nums">
                   {summary.my_summary.latest_payslip_month || 'N/A'} ({summary.my_summary.latest_payslip_status || 'View'})
                 </div>
               </div>
@@ -840,8 +840,8 @@ export const DashboardPage: React.FC = () => {
                   </PieChart>
                 </ResponsiveContainer>
                 <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                  <span className="text-2xl font-bold font-mono tabular-nums text-text-primary">{totalTasksCount}</span>
-                  <span className="text-[10px] font-mono uppercase text-text-muted">Tasks</span>
+                  <span className="text-2xl font-bold tabular-nums text-text-primary">{totalTasksCount}</span>
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-text-muted">Tasks</span>
                 </div>
               </>
             )}
@@ -854,7 +854,7 @@ export const DashboardPage: React.FC = () => {
                   <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: STATUS_COLORS[item.status] || '#0D9488' }} />
                   <span className="truncate">{item.status}</span>
                 </span>
-                <span className="font-mono font-semibold text-text-primary tabular-nums">{item.count}</span>
+                <span className="font-semibold text-text-primary tabular-nums">{item.count}</span>
               </div>
             ))}
           </div>
@@ -873,7 +873,7 @@ export const DashboardPage: React.FC = () => {
                 Active backlog hours vs. 40h weekly benchmark
               </p>
             </div>
-            <div className="flex items-center space-x-2 text-[10px] font-mono text-text-muted">
+            <div className="flex items-center space-x-2 text-[11px] text-text-muted">
               <span className="w-2 h-2 rounded-full bg-rose-500 inline-block" />
               <span>≥36h Overload</span>
             </div>
@@ -924,14 +924,14 @@ export const DashboardPage: React.FC = () => {
               <div key={dept.department} className="p-3 rounded-lg bg-[#FAF9F6] dark:bg-[#09090B] border border-[#E6E4DD] dark:border-zinc-800 space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-text-primary">{dept.department}</span>
-                  <span className="font-mono text-[11px] text-text-muted tabular-nums">
+                  <span className="text-[11px] text-text-muted tabular-nums">
                     {dept.completed_tasks}/{dept.total_tasks} done ({dept.completion_rate}%)
                   </span>
                 </div>
                 <div className="w-full h-1.5 rounded-full bg-elevated overflow-hidden">
                   <div className="h-full bg-teal-600 rounded-full" style={{ width: `${dept.completion_rate}%` }} />
                 </div>
-                <div className="flex justify-between text-[10px] font-mono text-text-muted tabular-nums">
+                <div className="flex justify-between text-[11px] text-text-muted tabular-nums">
                   <span>{dept.members} members</span>
                   <span>{dept.active_hours}h active load</span>
                 </div>
@@ -976,7 +976,7 @@ export const DashboardPage: React.FC = () => {
                 <div className="w-full h-1.5 rounded-full bg-elevated overflow-hidden">
                   <div className="h-full bg-teal-600 rounded-full" style={{ width: `${proj.progress}%` }} />
                 </div>
-                <div className="flex items-center justify-between text-[10px] font-mono text-text-muted tabular-nums">
+                <div className="flex items-center justify-between text-[11px] text-text-muted tabular-nums">
                   <span>{proj.completed_tasks}/{proj.total_tasks} tasks ({proj.progress}%)</span>
                   {proj.overdue_tasks > 0 && <span className="text-rose-600">{proj.overdue_tasks} overdue</span>}
                 </div>
@@ -1031,7 +1031,7 @@ export const DashboardPage: React.FC = () => {
 
           {(summary?.announcements || []).length > 0 && (
             <div className="pt-3 border-t border-border space-y-2">
-              <div className="flex items-center space-x-1.5 text-[10px] font-mono uppercase text-text-muted">
+              <div className="flex items-center space-x-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
                 <Megaphone size={12} className="text-teal-600" />
                 <span>Announcements</span>
               </div>
@@ -1067,7 +1067,7 @@ export const DashboardPage: React.FC = () => {
               <div key={item.id} className="p-2.5 rounded-lg bg-[#FAF9F6] dark:bg-[#09090B] border border-[#E6E4DD] dark:border-zinc-800 flex items-center justify-between gap-2 text-xs">
                 <div className="min-w-0">
                   <div className="font-medium text-text-primary truncate">{item.title}</div>
-                  <div className="text-[10px] font-mono text-text-muted tabular-nums">{item.meta}</div>
+                  <div className="text-[11px] text-text-muted tabular-nums">{item.meta}</div>
                 </div>
                 <Badge tone={item.type === 'deadline' ? 'rose' : 'teal'}>
                   {new Date(item.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
@@ -1080,7 +1080,7 @@ export const DashboardPage: React.FC = () => {
           </div>
 
           <div className="pt-3 border-t border-[#E6E4DD] dark:border-zinc-800 space-y-2">
-            <div className="flex items-center justify-between text-[10px] font-mono uppercase text-text-muted">
+            <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-text-muted">
               <span className="flex items-center gap-1">
                 <Activity size={12} /> Recent Activity
               </span>
@@ -1129,7 +1129,7 @@ export const DashboardPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex items-center space-x-1.5 text-[11px] font-mono text-text-muted bg-subtle border border-border px-2.5 py-1 rounded-lg">
+            <div className="flex items-center space-x-1.5 text-[11px] text-text-muted bg-subtle border border-border px-2.5 py-1 rounded-lg">
               <Info size={13} className="text-teal-600" />
               <span>Client-side simulation</span>
             </div>
@@ -1137,11 +1137,11 @@ export const DashboardPage: React.FC = () => {
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-center bg-canvas p-4 rounded-xl border border-border">
             <div className="space-y-1.5">
-              <label className="text-[10px] font-mono uppercase text-text-muted">Source Teammate (A)</label>
+              <label className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">Source Teammate (A)</label>
               <select
                 value={employeeAId || ''}
                 onChange={(e) => setEmployeeAId(Number(e.target.value))}
-                className="w-full bg-surface border border-border rounded-lg px-3 py-2 text-xs text-text-primary font-mono"
+                className="w-full bg-surface border border-border rounded-lg px-3 py-2 text-xs text-text-primary"
               >
                 {teamWorkload.map((u) => (
                   <option key={u.user_id} value={u.user_id}>
@@ -1170,11 +1170,11 @@ export const DashboardPage: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-[10px] font-mono uppercase text-text-muted">Target Teammate (B)</label>
+              <label className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">Target Teammate (B)</label>
               <select
                 value={employeeBId || ''}
                 onChange={(e) => setEmployeeBId(Number(e.target.value))}
-                className="w-full bg-surface border border-border rounded-lg px-3 py-2 text-xs text-text-primary font-mono"
+                className="w-full bg-surface border border-border rounded-lg px-3 py-2 text-xs text-text-primary"
               >
                 {teamWorkload.map((u) => (
                   <option key={u.user_id} value={u.user_id}>
@@ -1187,17 +1187,17 @@ export const DashboardPage: React.FC = () => {
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <div className="p-4 rounded-xl bg-canvas border border-border space-y-2 text-xs">
-              <div className="font-semibold text-text-primary uppercase text-[10px] font-mono">Baseline State</div>
-              <div className="flex justify-between"><span>{employeeA?.full_name}:</span><span className="font-mono font-semibold">{simulation.hoursA}h</span></div>
-              <div className="flex justify-between"><span>{employeeB?.full_name}:</span><span className="font-mono font-semibold">{simulation.hoursB}h</span></div>
+              <div className="font-semibold text-text-primary uppercase tracking-wider text-[11px]">Baseline State</div>
+              <div className="flex justify-between"><span>{employeeA?.full_name}:</span><span className="tabular-nums font-semibold">{simulation.hoursA}h</span></div>
+              <div className="flex justify-between"><span>{employeeB?.full_name}:</span><span className="tabular-nums font-semibold">{simulation.hoursB}h</span></div>
               <div className="pt-2 border-t border-border flex justify-between font-bold">
-                <span>Bottleneck:</span><span className="font-mono">{simulation.baselineDays} Days</span>
+                <span>Bottleneck:</span><span className="tabular-nums">{simulation.baselineDays} Days</span>
               </div>
             </div>
 
             <div className="p-4 rounded-xl bg-canvas border border-teal-600/30 space-y-2 text-xs">
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-teal-700 dark:text-teal-300 uppercase text-[10px] font-mono">Simulated State</span>
+                <span className="font-semibold text-teal-700 dark:text-teal-300 uppercase tracking-wider text-[11px]">Simulated State</span>
                 {simulation.daysSaved > 0 ? (
                   <Badge tone="emerald">
                     <TrendingDown size={11} /> Saves {simulation.daysSaved} {simulation.daysSaved === 1 ? 'Day' : 'Days'}
@@ -1206,10 +1206,10 @@ export const DashboardPage: React.FC = () => {
                   <Badge tone="neutral">0 Days Saved</Badge>
                 )}
               </div>
-              <div className="flex justify-between"><span>{employeeA?.full_name}:</span><span className="font-mono font-semibold text-teal-600">{simulation.newHoursA}h</span></div>
-              <div className="flex justify-between"><span>{employeeB?.full_name}:</span><span className="font-mono font-semibold text-teal-600">{simulation.newHoursB}h</span></div>
+              <div className="flex justify-between"><span>{employeeA?.full_name}:</span><span className="tabular-nums font-semibold text-teal-600">{simulation.newHoursA}h</span></div>
+              <div className="flex justify-between"><span>{employeeB?.full_name}:</span><span className="tabular-nums font-semibold text-teal-600">{simulation.newHoursB}h</span></div>
               <div className="pt-2 border-t border-border flex justify-between font-bold">
-                <span>New Turnaround:</span><span className="font-mono text-emerald-600">{simulation.simulatedDays} Days</span>
+                <span>New Turnaround:</span><span className="tabular-nums text-emerald-600">{simulation.simulatedDays} Days</span>
               </div>
             </div>
 

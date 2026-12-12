@@ -68,7 +68,7 @@ export const GlobalControlsBar: React.FC = () => {
           role="group"
           aria-label="Timeframe filter"
         >
-          <span className="hidden sm:inline-flex items-center px-2 text-[10px] font-mono uppercase text-zinc-500 gap-1">
+          <span className="hidden sm:inline-flex items-center px-2 text-[10px] font-sans uppercase text-zinc-500 gap-1">
             <CalendarRange size={11} />
           </span>
           {TIMEFRAMES.map((tf) => {
@@ -78,7 +78,7 @@ export const GlobalControlsBar: React.FC = () => {
                 key={tf}
                 type="button"
                 onClick={() => setTimeframe(tf)}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-medium font-mono transition-colors cursor-pointer ${
+                className={`px-2.5 py-1 rounded-md text-[11px] font-medium font-sans transition-colors cursor-pointer ${
                   active
                     ? 'bg-[#111318] dark:bg-white/15 text-white shadow-2xs'
                     : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
