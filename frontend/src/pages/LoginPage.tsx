@@ -143,7 +143,7 @@ export const LoginPage: React.FC = () => {
       <div className="hidden lg:flex lg:w-[44%] bg-sidebar text-slate-100 p-10 flex-col border-r border-sidebar-border">
         <div className="flex flex-col space-y-1">
           <SmartCorpLogo variant="dark" size={36} />
-          <div className="text-[11px] font-mono text-slate-400 pl-[46px]">
+          <div className="text-[11px] font-mono text-slate-400 pl-[50px]">
             Enterprise Operations Suite
           </div>
         </div>
