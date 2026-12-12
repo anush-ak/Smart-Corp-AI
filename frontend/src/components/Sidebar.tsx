@@ -188,7 +188,7 @@ export const Sidebar: React.FC = () => {
         {/* Brand Header */}
         <div className="h-14 px-3.5 border-b border-white/10 flex items-center justify-between shrink-0">
           <div className={`flex items-center ${collapsed ? 'w-full justify-center' : 'space-x-2.5 min-w-0'}`}>
-            <SmartCorpLogo variant="icon" size={collapsed ? 28 : 30} />
+            <SmartCorpLogo variant="icon" size={30} />
             {!collapsed && (
               <div className="min-w-0">
                 <span className="font-semibold text-sm text-white tracking-tight truncate block">
