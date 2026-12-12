@@ -15,7 +15,8 @@ from backend.auth import (
     verify_password,
 )
 from backend.database import get_db
-from backend.models import Announcement, Department, LeaveBalance, Project, Task, User
+from backend.models import Announcement, Department, LeaveBalance, Project, RolePermissionOverride, Task, User
+from backend.permissions import RBAC_CAPABILITY_CATALOG, get_org_rbac_matrix
 from backend.seed import DEFAULT_LEAVE_QUOTAS
 from backend.services.audit_service import create_notification, record_audit_and_broadcast
 
@@ -698,4 +699,91 @@ async def create_announcement(
         "department": ann.department or "Company-Wide",
         "author_name": current_user.name,
         "created_at": ann.created_at.isoformat() if ann.created_at else None,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Interactive RBAC Matrix (Rippling-Style Settings Governance)
+# ---------------------------------------------------------------------------
+class RbacToggleRequest(BaseModel):
+    role: str
+    permission_key: str
+    enabled: bool
+
+
+@router.get("/api/settings/rbac")
+def get_rbac_settings(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    matrix = get_org_rbac_matrix(db, current_user.org_id)
+    return {
+        "roles": ["Admin", "Manager", "HR", "Employee"],
+        "capabilities": RBAC_CAPABILITY_CATALOG,
+        "matrix": matrix,
+        "can_edit": current_user.role == "Admin",
+    }
+
+
+@router.put("/api/settings/rbac")
+async def update_rbac_permission(
+    payload: RbacToggleRequest,
+    current_user: User = Depends(require_roles("Admin")),
+    db: Session = Depends(get_db),
+):
+    if payload.role not in VALID_ROLES:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid role.")
+    valid_keys = {c["key"] for c in RBAC_CAPABILITY_CATALOG}
+    if payload.permission_key not in valid_keys:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid capability key.")
+    if payload.role == "Admin" and payload.permission_key == "users.manage" and not payload.enabled:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Safety lock: Admin cannot disable 'users.manage' governance permission.",
+        )
+
+    matrix_before = get_org_rbac_matrix(db, current_user.org_id)
+    old_val = matrix_before.get(payload.role, {}).get(payload.permission_key, False)
+
+    ov = (
+        db.query(RolePermissionOverride)
+        .filter(
+            RolePermissionOverride.org_id == current_user.org_id,
+            RolePermissionOverride.role == payload.role,
+            RolePermissionOverride.permission_key == payload.permission_key,
+        )
+        .first()
+    )
+    if not ov:
+        ov = RolePermissionOverride(
+            org_id=current_user.org_id,
+            role=payload.role,
+            permission_key=payload.permission_key,
+            enabled=payload.enabled,
+            updated_by=current_user.id,
+        )
+        db.add(ov)
+    else:
+        ov.enabled = payload.enabled
+        ov.updated_by = current_user.id
+
+    db.commit()
+
+    await record_audit_and_broadcast(
+        db=db,
+        user=current_user,
+        action="RBAC_PERMISSION_UPDATED",
+        resource_type="rbac_policy",
+        resource_id=f"{payload.role}:{payload.permission_key}",
+        details=f"{current_user.name} set RBAC capability '{payload.permission_key}' for {payload.role} to {'ENABLED' if payload.enabled else 'RESTRICTED'}.",
+        old_values={"role": payload.role, "permission_key": payload.permission_key, "enabled": old_val},
+        new_values={"role": payload.role, "permission_key": payload.permission_key, "enabled": payload.enabled},
+    )
+
+    matrix_after = get_org_rbac_matrix(db, current_user.org_id)
+    return {
+        "roles": ["Admin", "Manager", "HR", "Employee"],
+        "capabilities": RBAC_CAPABILITY_CATALOG,
+        "matrix": matrix_after,
+        "can_edit": True,
     }

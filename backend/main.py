@@ -795,6 +795,7 @@ class CitationItem(BaseModel):
     filename: str
     page: int
     excerpt: str
+    access_level: str = "all"
 
 
 class RelatedDocumentItem(BaseModel):
@@ -896,20 +897,31 @@ async def upload_document(
             detail=f"Failed to save file: {e}",
         )
 
-    # Run ingestion with strict tenant isolation
+    valid_levels = {"all", "managers", "hr_admin", "management", "hr_only", "admin_only"}
+    clean_access = access_level if access_level in valid_levels else "all"
+
+    # Run ingestion with strict tenant isolation & ACL metadata
     try:
         if lower_name.endswith(".pdf"):
-            chunk_count = ingest_pdf(file_path=file_path, filename=safe_name, org_id=current_user.org_id)
+            chunk_count = ingest_pdf(
+                file_path=file_path,
+                filename=safe_name,
+                org_id=current_user.org_id,
+                access_level=clean_access,
+            )
         else:
-            chunk_count = ingest_text_file(file_path=file_path, filename=safe_name, org_id=current_user.org_id)
+            chunk_count = ingest_text_file(
+                file_path=file_path,
+                filename=safe_name,
+                org_id=current_user.org_id,
+                access_level=clean_access,
+            )
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=f"Failed to parse and index document: {e}",
         )
 
-    valid_levels = {"all", "management", "hr_only", "admin_only"}
-    clean_access = access_level if access_level in valid_levels else "all"
     file_size = os.path.getsize(file_path)
     doc_title = title.strip() if title and title.strip() else os.path.splitext(safe_name)[0].replace("_", " ")
 
@@ -983,13 +995,24 @@ def ask_knowledge(
 ):
     allowed_docs = _allowed_org_docs(db, current_user)
     allowed_filenames = {d.filename for d in allowed_docs}
+    doc_acl_map = {d.filename: (d.access_level or "all") for d in allowed_docs}
 
     result = ask_knowledge_base(
         question=payload.question,
         org_id=current_user.org_id,
         allowed_filenames=allowed_filenames,
+        user_role=current_user.role,
     )
-    citations = [CitationItem(**c) for c in result["citations"]]
+    citations = [
+        CitationItem(
+            id=c["id"],
+            filename=c["filename"],
+            page=c["page"],
+            excerpt=c["excerpt"],
+            access_level=doc_acl_map.get(c["filename"], c.get("access_level", "all")),
+        )
+        for c in result["citations"]
+    ]
     cited_filenames = list({c.filename for c in citations})
     related_docs: List[RelatedDocumentItem] = []
     if cited_filenames:
@@ -1245,6 +1268,12 @@ class BatchTaskCreateRequest(BaseModel):
     tasks: List[BatchTaskItem]
 
 
+class SubtaskItem(BaseModel):
+    id: str
+    title: str
+    completed: bool = False
+
+
 class TaskResponse(BaseModel):
     id: int
     org_id: int
@@ -1259,6 +1288,9 @@ class TaskResponse(BaseModel):
     status: str
     priority: str
     estimated_hours: float
+    logged_hours: float = 0.0
+    subtasks: List[SubtaskItem] = []
+    comments_count: int = 0
     due_date: Optional[datetime] = None
     created_at: datetime
 
@@ -1270,8 +1302,11 @@ class TaskUpdateRequest(BaseModel):
     status: Optional[str] = None
     assignee_id: Optional[int] = None
     assignee_name: Optional[str] = None
+    project_id: Optional[int] = None
     priority: Optional[str] = None
     estimated_hours: Optional[float] = None
+    logged_hours: Optional[float] = None
+    subtasks: Optional[List[SubtaskItem]] = None
     due_date: Optional[str] = None
     title: Optional[str] = None
     description: Optional[str] = None
@@ -1282,6 +1317,12 @@ def serialize_task(task: Task) -> TaskResponse:
     assignee_name = task.assignee.name if task.assignee else "Unassigned"
     assignee_role = task.assignee.role if task.assignee else None
     assignee_avatar = f"/api/users/{task.assignee.id}/avatar" if (task.assignee and task.assignee.avatar_filename) else None
+    raw_subtasks = getattr(task, "subtasks_json", None) or "[]"
+    try:
+        parsed_subtasks = [SubtaskItem(**s) for s in json.loads(raw_subtasks) if isinstance(s, dict)]
+    except Exception:
+        parsed_subtasks = []
+    comments_cnt = len(task.comments) if getattr(task, "comments", None) is not None else 0
     return TaskResponse(
         id=task.id,
         org_id=task.org_id,
@@ -1296,6 +1337,9 @@ def serialize_task(task: Task) -> TaskResponse:
         status=task.status,
         priority=task.priority,
         estimated_hours=float(task.estimated_hours or 0.0),
+        logged_hours=float(getattr(task, "logged_hours", 0.0) or 0.0),
+        subtasks=parsed_subtasks,
+        comments_count=comments_cnt,
         due_date=task.due_date,
         created_at=task.created_at,
     )
@@ -1504,6 +1548,24 @@ async def update_task(
     if payload.estimated_hours is not None:
         task.estimated_hours = float(payload.estimated_hours)
         details_parts.append(f"est hours to '{payload.estimated_hours}'")
+
+    if payload.logged_hours is not None:
+        task.logged_hours = max(0.0, float(payload.logged_hours))
+        details_parts.append(f"logged hours to '{task.logged_hours}h'")
+
+    if payload.subtasks is not None:
+        task.subtasks_json = json.dumps([s.model_dump() for s in payload.subtasks])
+        done_cnt = sum(1 for s in payload.subtasks if s.completed)
+        details_parts.append(f"subtasks ({done_cnt}/{len(payload.subtasks)} done)")
+
+    if payload.project_id is not None:
+        if payload.project_id == 0:
+            task.project_id = None
+        else:
+            proj = db.query(Project).filter(Project.id == payload.project_id, Project.org_id == current_user.org_id).first()
+            if proj:
+                task.project_id = proj.id
+                details_parts.append(f"project to '{proj.name}'")
 
     if payload.title is not None:
         task.title = payload.title.strip()

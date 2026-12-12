@@ -221,6 +221,7 @@ def analyze_meeting_intelligence(
             "summary": "",
             "key_points": [],
             "decisions": [],
+            "blockers": [],
             "minutes_markdown": "",
             "tasks": [],
         }
@@ -245,6 +246,7 @@ Return ONLY valid JSON matching this schema:
   "summary": "2-4 sentence executive summary grounded strictly in the transcript",
   "key_points": ["bullet point 1", "bullet point 2"],
   "decisions": ["confirmed decision 1", "confirmed decision 2"],
+  "blockers": ["blocker or risk 1", "blocker or risk 2"],
   "tasks": [
     {{
       "title": "actionable task title",
@@ -308,8 +310,9 @@ Meeting Transcript:
                         summary = str(parsed.get("summary") or "").strip()
                         key_points = [str(x) for x in parsed.get("key_points", []) if str(x).strip()]
                         decisions = [str(x) for x in parsed.get("decisions", []) if str(x).strip()]
+                        blockers = [str(x) for x in parsed.get("blockers", []) if str(x).strip()]
                         minutes_md = _format_minutes_markdown(
-                            title, m_date, participants, summary, key_points, decisions, validated_tasks
+                            title, m_date, participants, summary, key_points, decisions, validated_tasks, blockers
                         )
                         return {
                             "title": title,
@@ -318,6 +321,7 @@ Meeting Transcript:
                             "summary": summary,
                             "key_points": key_points,
                             "decisions": decisions,
+                            "blockers": blockers,
                             "minutes_markdown": minutes_md,
                             "tasks": [t.model_dump() for t in validated_tasks],
                         }
@@ -337,12 +341,17 @@ Meeting Transcript:
         for ln in lines
         if any(w in ln.lower() for w in ["decided", "approved", "agreed", "confirmed", "sign off", "finalize"])
     ][:4]
+    blockers = [
+        re.sub(r"^[-*•\d.]+\s*", "", ln)
+        for ln in lines
+        if any(w in ln.lower() for w in ["blocker", "blocked", "risk", "waiting on", "pending", "dependency", "delayed", "issue"])
+    ][:4]
     summary = (
         f"Meeting covered {len(key_points)} discussion topics with {len(tasks)} extracted action item(s)."
         + (f" Participants referenced: {', '.join(participants)}." if participants else "")
     )
     minutes_md = _format_minutes_markdown(
-        title, today_str, participants, summary, key_points, decisions, tasks
+        title, today_str, participants, summary, key_points, decisions, tasks, blockers
     )
     return {
         "title": title,
@@ -351,6 +360,7 @@ Meeting Transcript:
         "summary": summary,
         "key_points": key_points,
         "decisions": decisions,
+        "blockers": blockers,
         "minutes_markdown": minutes_md,
         "tasks": [t.model_dump() for t in tasks],
     }
@@ -398,6 +408,7 @@ def _format_minutes_markdown(
     key_points: List[str],
     decisions: List[str],
     tasks: List[DraftTaskItem],
+    blockers: Optional[List[str]] = None,
 ) -> str:
     parts = [f"# {title}", f"**Date:** {meeting_date}"]
     if participants:
@@ -407,6 +418,8 @@ def _format_minutes_markdown(
         parts.append("\n## Key Discussion Points\n" + "\n".join(f"- {p}" for p in key_points))
     if decisions:
         parts.append("\n## Decisions\n" + "\n".join(f"- {d}" for d in decisions))
+    if blockers:
+        parts.append("\n## Blockers & Risks\n" + "\n".join(f"- {b}" for b in blockers))
     if tasks:
         parts.append(
             "\n## Action Items\n"

@@ -36,6 +36,8 @@ def serialize_project(p: Project, db: Session) -> dict:
 
     total_tasks = len(tasks)
     completed_tasks = sum(1 for t in tasks if t.status == "Done")
+    allocated_hours = round(sum(float(t.estimated_hours or 0.0) for t in tasks), 1)
+    logged_hours = round(sum(float(getattr(t, "logged_hours", 0.0) or 0.0) for t in tasks), 1)
     overdue_tasks = sum(
         1
         for t in tasks
@@ -68,6 +70,8 @@ def serialize_project(p: Project, db: Session) -> dict:
         "owner_name": p.owner.name if p.owner else "Unassigned",
         "deadline": p.deadline.isoformat() if p.deadline else None,
         "budget_hours": float(p.budget_hours or 0.0),
+        "allocated_hours": allocated_hours,
+        "logged_hours": logged_hours,
         "progress": progress,
         "health": health,
         "total_tasks": total_tasks,
@@ -431,6 +435,9 @@ async def create_single_task(
         "status": task.status,
         "priority": task.priority,
         "estimated_hours": float(task.estimated_hours or 0.0),
+        "logged_hours": float(getattr(task, "logged_hours", 0.0) or 0.0),
+        "subtasks": [],
+        "comments_count": 0,
         "due_date": task.due_date.isoformat() if task.due_date else None,
         "created_at": task.created_at.isoformat() if task.created_at else None,
     }

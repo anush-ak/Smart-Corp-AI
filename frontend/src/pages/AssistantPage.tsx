@@ -32,6 +32,7 @@ export const AssistantPage: React.FC = () => {
   const [input, setInput] = useState('');
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
   const [isSending, setIsSending] = useState(false);
+  const [executingMsgId, setExecutingMsgId] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
   const fetchHistory = useCallback(async () => {
@@ -121,6 +122,45 @@ export const AssistantPage: React.FC = () => {
     setMessages([]);
   };
 
+  const executeProposal = async (msg: ChatMessage) => {
+    if (!token || !msg.pending_confirmation) return;
+    setExecutingMsgId(msg.id);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/assistant/execute`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action_type: msg.pending_confirmation.action_type,
+          payload: msg.pending_confirmation.proposed_payload || {},
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || 'Execution failed.');
+      }
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msg.id
+            ? { ...m, executed_result: data.message || 'Action confirmed and executed.' }
+            : m
+        )
+      );
+    } catch (err: any) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msg.id
+            ? { ...m, executed_result: `Could not execute: ${err.message}` }
+            : m
+        )
+      );
+    } finally {
+      setExecutingMsgId(null);
+    }
+  };
+
   const renderWithCitations = (content: string, citations?: Citation[]) => {
     const regex = /\[([^,\n\]]+?),\s*(?:Page|Pg)\s*([0-9]+)\]/g;
     const parts: React.ReactNode[] = [];
@@ -133,7 +173,15 @@ export const AssistantPage: React.FC = () => {
       const match = citations?.find(
         (c) => c.filename.toLowerCase().includes(fn.toLowerCase()) && Number(c.page) === pg
       ) || citations?.find((c) => c.filename.toLowerCase().includes(fn.toLowerCase()));
-      parts.push(<CitationPopover key={`c-${fn}-${pg}-${m.index}`} filename={fn} pageNumber={pg} excerpt={match?.excerpt} />);
+      parts.push(
+        <CitationPopover
+          key={`c-${fn}-${pg}-${m.index}`}
+          filename={fn}
+          pageNumber={pg}
+          excerpt={match?.excerpt}
+          accessLevel={match?.access_level}
+        />
+      );
       last = regex.lastIndex;
     }
     if (last < content.length) parts.push(<span key={`t-${last}`}>{content.slice(last)}</span>);
@@ -221,25 +269,81 @@ export const AssistantPage: React.FC = () => {
                   {msg.citations && msg.citations.length > 0 && (
                     <div className="mt-3 pt-2.5 border-t border-border flex flex-wrap gap-1.5">
                       {msg.citations.map((c) => (
-                        <CitationPopover key={c.id} filename={c.filename} pageNumber={c.page} excerpt={c.excerpt} />
+                        <CitationPopover
+                          key={c.id}
+                          filename={c.filename}
+                          pageNumber={c.page}
+                          excerpt={c.excerpt}
+                          accessLevel={c.access_level}
+                        />
                       ))}
                     </div>
                   )}
 
                   {msg.pending_confirmation && (
-                    <div className="mt-3 p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 space-y-2">
-                      <div className="flex items-center gap-1.5 font-semibold text-amber-700 dark:text-amber-300">
-                        <AlertTriangle size={13} />
-                        <span>Confirmation Required: {msg.pending_confirmation.title}</span>
+                    <div className="mt-3 p-3.5 rounded-xl bg-amber-500/[0.08] border border-amber-500/30 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 font-semibold text-amber-700 dark:text-amber-300">
+                          <AlertTriangle size={13} />
+                          <span>Action Proposal: {msg.pending_confirmation.title}</span>
+                        </div>
+                        <Badge tone="amber">{msg.pending_confirmation.action_type}</Badge>
                       </div>
                       <p className="text-[11px] text-text-muted">{msg.pending_confirmation.description}</p>
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        onClick={() => navigate(msg.pending_confirmation!.route)}
-                      >
-                        Proceed to {msg.pending_confirmation.route === '/leaves' ? 'Leave Portal' : 'Task Board'} <ArrowRight size={12} />
-                      </Button>
+
+                      {msg.pending_confirmation.proposed_payload && (
+                        <div className="p-2.5 rounded-lg bg-white/70 dark:bg-[#09090B]/70 border border-border grid grid-cols-2 gap-1.5 text-[10px] font-mono">
+                          {Object.entries(msg.pending_confirmation.proposed_payload).map(([k, v]) => (
+                            <div key={k} className="truncate">
+                              <span className="text-text-muted">{k}: </span>
+                              <span className="text-text-primary font-semibold">{String(v)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {msg.pending_confirmation.policy_citation && (
+                        <div className="flex items-center gap-1.5 text-[10px] font-mono text-text-muted">
+                          <span>Policy Reference:</span>
+                          <CitationPopover
+                            filename={msg.pending_confirmation.policy_citation.filename}
+                            pageNumber={msg.pending_confirmation.policy_citation.page}
+                            excerpt={msg.pending_confirmation.policy_citation.excerpt}
+                            accessLevel={msg.pending_confirmation.policy_citation.access_level}
+                          />
+                        </div>
+                      )}
+
+                      {msg.executed_result ? (
+                        <div className="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-[11px] font-medium flex items-center justify-between gap-2">
+                          <span>{msg.executed_result}</span>
+                          <button
+                            type="button"
+                            onClick={() => navigate(msg.pending_confirmation!.route)}
+                            className="underline font-mono text-[10px] cursor-pointer shrink-0"
+                          >
+                            Open View →
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            isLoading={executingMsgId === msg.id}
+                            onClick={() => executeProposal(msg)}
+                          >
+                            Confirm & Execute
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => navigate(msg.pending_confirmation!.route)}
+                          >
+                            Open Manually <ArrowRight size={12} />
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </Card>

@@ -1,5 +1,6 @@
 import sys
 import os
+import json
 from datetime import datetime, timedelta, timezone
 
 # Ensure parent directory is in sys.path so backend imports work directly
@@ -18,11 +19,14 @@ from backend.models import (
     CalendarEvent,
     LeaveBalance,
     LeaveRequest,
+    PayrollBatchRun,
     PayrollRecord,
+    EmployeeCompensationProfile,
     Announcement,
     Notification,
 )
 from backend.auth import get_password_hash, hash_password
+from backend.services.payroll_service import calculate_indian_it_compensation, estimate_monthly_tds
 
 DEFAULT_LEAVE_QUOTAS = {
     "Casual Leave": 12.0,
@@ -157,41 +161,317 @@ def ensure_new_feature_defaults(db=None):
                         ),
                     ])
 
-            # Seed Demo Payroll Records (explicitly flagged is_demo=True) if empty
-            if db.query(PayrollRecord).filter(PayrollRecord.org_id == org.id).count() == 0 and users:
-                cur_month = now.strftime("%Y-%m")
-                prev_month = (now.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
-                salary_tiers = {
-                    "Admin": (8500.0, 2200.0, 900.0, 1200.0, 1850.0, 450.0),
-                    "Manager": (7200.0, 1800.0, 750.0, 800.0, 1450.0, 380.0),
-                    "HR": (5800.0, 1450.0, 600.0, 400.0, 1020.0, 310.0),
-                    "Employee": (6400.0, 1600.0, 650.0, 500.0, 1180.0, 340.0),
-                }
-                for u in users:
-                    basic, hra, allow, bonus, tax, pf = salary_tiers.get(u.role, salary_tiers["Employee"])
-                    for m_idx, pm in enumerate([cur_month, prev_month]):
-                        b_amt = bonus if m_idx == 0 else 0.0
-                        net = round(basic + hra + allow + b_amt - tax - pf, 2)
+            # Seed / Upgrade Indian IT Compensation Profiles & Demo Payroll Records idempotently
+            indian_profiles_by_email = {
+                "anush@acmecorp.com": {
+                    "employee_code": "EMP-101",
+                    "designation": "VP Operations",
+                    "pan_number": "ABCPA4129K",
+                    "uan_number": "101482930411",
+                    "esic_number": "N/A",
+                    "date_of_joining": "2022-03-14",
+                    "work_location": "Bengaluru",
+                    "is_metro": True,
+                    "bank_name": "HDFC Bank",
+                    "bank_account_masked": "HDFC •••• 4821",
+                    "ifsc_code": "HDFC0000148",
+                    "annual_ctc": 2400000.0,
+                    "basic_pct": 50.0,
+                    "lta_monthly": 5000.0,
+                    "variable_pay_pct": 15.0,
+                    "pf_capped": False,
+                    "monthly_tds": 26500.0,
+                    "lwf_monthly": 0.0,
+                },
+                "sidharth@acmecorp.com": {
+                    "employee_code": "EMP-102",
+                    "designation": "HR Lead",
+                    "pan_number": "BGCPS7834M",
+                    "uan_number": "101592837462",
+                    "esic_number": "N/A",
+                    "date_of_joining": "2023-01-09",
+                    "work_location": "Bengaluru",
+                    "is_metro": True,
+                    "bank_name": "ICICI Bank",
+                    "bank_account_masked": "ICIC •••• 7390",
+                    "ifsc_code": "ICIC0000219",
+                    "annual_ctc": 1400000.0,
+                    "basic_pct": 50.0,
+                    "lta_monthly": 2500.0,
+                    "variable_pay_pct": 10.0,
+                    "pf_capped": False,
+                    "monthly_tds": 7800.0,
+                    "lwf_monthly": 0.0,
+                },
+                "nicholas@acmecorp.com": {
+                    "employee_code": "EMP-103",
+                    "designation": "Engineering Manager",
+                    "pan_number": "ADLPN5521Q",
+                    "uan_number": "101648291035",
+                    "esic_number": "N/A",
+                    "date_of_joining": "2022-08-22",
+                    "work_location": "Bengaluru",
+                    "is_metro": True,
+                    "bank_name": "HDFC Bank",
+                    "bank_account_masked": "HDFC •••• 9104",
+                    "ifsc_code": "HDFC0000148",
+                    "annual_ctc": 1800000.0,
+                    "basic_pct": 50.0,
+                    "lta_monthly": 3500.0,
+                    "variable_pay_pct": 10.0,
+                    "pf_capped": False,
+                    "monthly_tds": 14500.0,
+                    "lwf_monthly": 0.0,
+                },
+                "hitesh@acmecorp.com": {
+                    "employee_code": "EMP-104",
+                    "designation": "Software Engineer",
+                    "pan_number": "CKMPH9042R",
+                    "uan_number": "101839204718",
+                    "esic_number": "N/A",
+                    "date_of_joining": "2024-02-05",
+                    "work_location": "Bengaluru",
+                    "is_metro": True,
+                    "bank_name": "Axis Bank",
+                    "bank_account_masked": "AXIS •••• 6215",
+                    "ifsc_code": "UTIB0000314",
+                    "annual_ctc": 1200000.0,
+                    "basic_pct": 50.0,
+                    "lta_monthly": 2500.0,
+                    "variable_pay_pct": 0.0,
+                    "pf_capped": False,
+                    "monthly_tds": 6500.0,
+                    "lwf_monthly": 0.0,
+                },
+            }
+
+            role_ctc_defaults = {
+                "Admin": (2400000.0, 15.0, 5000.0, "VP Operations"),
+                "Manager": (1800000.0, 10.0, 3500.0, "Engineering Manager"),
+                "HR": (1400000.0, 10.0, 2500.0, "HR Lead"),
+                "Employee": (1200000.0, 0.0, 2500.0, "Software Engineer"),
+            }
+
+            cur_month = now.strftime("%Y-%m")
+            prev_month = (now.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+
+            for idx_u, u in enumerate(users):
+                email_key = (u.email or "").strip().lower()
+                preset = indian_profiles_by_email.get(email_key)
+                if preset and not u.designation:
+                    u.designation = preset["designation"]
+
+                comp_prof = (
+                    db.query(EmployeeCompensationProfile)
+                    .filter(EmployeeCompensationProfile.user_id == u.id)
+                    .first()
+                )
+                if not comp_prof:
+                    if preset:
+                        comp_prof = EmployeeCompensationProfile(
+                            org_id=org.id,
+                            user_id=u.id,
+                            employee_code=preset["employee_code"],
+                            pan_number=preset["pan_number"],
+                            uan_number=preset["uan_number"],
+                            esic_number=preset["esic_number"],
+                            date_of_joining=preset["date_of_joining"],
+                            work_location=preset["work_location"],
+                            is_metro=preset["is_metro"],
+                            bank_name=preset["bank_name"],
+                            bank_account_masked=preset["bank_account_masked"],
+                            ifsc_code=preset["ifsc_code"],
+                            annual_ctc=preset["annual_ctc"],
+                            basic_pct=preset["basic_pct"],
+                            lta_monthly=preset["lta_monthly"],
+                            variable_pay_pct=preset["variable_pay_pct"],
+                            pf_capped=preset["pf_capped"],
+                            monthly_tds=preset["monthly_tds"],
+                            lwf_monthly=preset["lwf_monthly"],
+                        )
+                    else:
+                        def_ctc, def_var, def_lta, def_desig = role_ctc_defaults.get(
+                            u.role, role_ctc_defaults["Employee"]
+                        )
+                        if not u.designation:
+                            u.designation = def_desig
+                        comp_prof = EmployeeCompensationProfile(
+                            org_id=org.id,
+                            user_id=u.id,
+                            employee_code=f"EMP-{110 + u.id}",
+                            pan_number=f"ABCPE{1000 + u.id}K",
+                            uan_number=f"1019000{10000 + u.id}",
+                            esic_number="N/A",
+                            date_of_joining="2024-04-01",
+                            work_location="Bengaluru",
+                            is_metro=True,
+                            bank_name="HDFC Bank",
+                            bank_account_masked=f"HDFC •••• {3100 + u.id}",
+                            ifsc_code="HDFC0000148",
+                            annual_ctc=def_ctc,
+                            basic_pct=50.0,
+                            lta_monthly=def_lta,
+                            variable_pay_pct=def_var,
+                            pf_capped=False,
+                            monthly_tds=estimate_monthly_tds(def_ctc * (1.0 - def_var / 100.0)),
+                            lwf_monthly=0.0,
+                        )
+                    db.add(comp_prof)
+                    db.flush()
+
+                calc = calculate_indian_it_compensation(
+                    annual_ctc=comp_prof.annual_ctc,
+                    basic_pct=comp_prof.basic_pct,
+                    is_metro=comp_prof.is_metro,
+                    lta_monthly=comp_prof.lta_monthly,
+                    variable_pay_pct=comp_prof.variable_pay_pct,
+                    pf_capped=comp_prof.pf_capped,
+                    total_days=30,
+                    lop_days=0,
+                    bonus_monthly=0.0,
+                    tds_monthly=comp_prof.monthly_tds,
+                    lwf_monthly=comp_prof.lwf_monthly,
+                )
+
+                # Upgrade any legacy USD/incomplete demo payroll records in-place, and ensure cur_month + prev_month exist
+                existing_recs = (
+                    db.query(PayrollRecord)
+                    .filter(PayrollRecord.org_id == org.id, PayrollRecord.user_id == u.id)
+                    .all()
+                )
+                existing_by_month = {r.pay_month: r for r in existing_recs}
+
+                for r in existing_recs:
+                    if r.is_demo and (r.currency != "INR" or float(r.annual_ctc or 0.0) == 0.0):
+                        r.basic_salary = calc["basic_salary"]
+                        r.hra = calc["hra"]
+                        r.lta = calc["lta"]
+                        r.special_allowance = calc["special_allowance"]
+                        r.allowances = calc["allowances"]
+                        r.bonus = calc["bonus"]
+                        r.tax_deduction = calc["tax_deduction"]
+                        r.pf_deduction = calc["pf_deduction"]
+                        r.pt_deduction = calc["pt_deduction"]
+                        r.esi_employee = calc["esi_employee"]
+                        r.esi_employer = calc["esi_employer"]
+                        r.lwf_deduction = calc["lwf_deduction"]
+                        r.other_deductions = calc["other_deductions"]
+                        r.net_salary = calc["net_salary"]
+                        r.employer_pf = calc["employer_pf_monthly"]
+                        r.gratuity_monthly = calc["gratuity_monthly"]
+                        r.insurance_monthly = calc["insurance_monthly"]
+                        r.variable_pay_monthly = calc["part_c_monthly"]
+                        r.annual_ctc = calc["annual_ctc"]
+                        r.variable_pay_pct = calc["variable_pay_pct"]
+                        r.basic_pct = calc["basic_pct"]
+                        r.is_metro = calc["is_metro"]
+                        r.pf_capped = calc["pf_capped"]
+                        r.total_days = calc["total_days"]
+                        r.paid_days = calc["paid_days"]
+                        r.lop_days = calc["lop_days"]
+                        r.work_location = comp_prof.work_location
+                        r.payment_mode = "NEFT/IMPS"
+                        r.currency = "INR"
+                        r.notes = f"Indian IT statutory payroll ({comp_prof.employee_code}, {comp_prof.work_location})."
+
+                for m_idx, pm in enumerate([cur_month, prev_month]):
+                    if pm not in existing_by_month:
                         db.add(
                             PayrollRecord(
                                 org_id=org.id,
                                 user_id=u.id,
                                 pay_month=pm,
-                                basic_salary=basic,
-                                hra=hra,
-                                allowances=allow,
-                                bonus=b_amt,
-                                tax_deduction=tax,
-                                pf_deduction=pf,
-                                other_deductions=0.0,
-                                net_salary=net,
-                                currency="USD",
+                                basic_salary=calc["basic_salary"],
+                                hra=calc["hra"],
+                                lta=calc["lta"],
+                                special_allowance=calc["special_allowance"],
+                                allowances=calc["allowances"],
+                                bonus=calc["bonus"],
+                                tax_deduction=calc["tax_deduction"],
+                                pf_deduction=calc["pf_deduction"],
+                                pt_deduction=calc["pt_deduction"],
+                                esi_employee=calc["esi_employee"],
+                                esi_employer=calc["esi_employer"],
+                                lwf_deduction=calc["lwf_deduction"],
+                                other_deductions=calc["other_deductions"],
+                                net_salary=calc["net_salary"],
+                                employer_pf=calc["employer_pf_monthly"],
+                                gratuity_monthly=calc["gratuity_monthly"],
+                                insurance_monthly=calc["insurance_monthly"],
+                                variable_pay_monthly=calc["part_c_monthly"],
+                                annual_ctc=calc["annual_ctc"],
+                                variable_pay_pct=calc["variable_pay_pct"],
+                                basic_pct=calc["basic_pct"],
+                                is_metro=calc["is_metro"],
+                                pf_capped=calc["pf_capped"],
+                                total_days=calc["total_days"],
+                                paid_days=calc["paid_days"],
+                                lop_days=calc["lop_days"],
+                                work_location=comp_prof.work_location,
+                                payment_mode="NEFT/IMPS",
+                                tax_regime=comp_prof.tax_regime or "new",
+                                currency="INR",
                                 status="Paid" if m_idx == 1 else "Processed",
                                 is_demo=True,
-                                notes="Sample demonstration payroll record generated during workspace initialization.",
+                                notes=f"Indian IT statutory payroll ({comp_prof.employee_code}, {comp_prof.work_location}).",
                                 created_by=lead.id if lead else None,
                             )
                         )
+
+            db.flush()
+
+            # Ensure PayrollBatchRun summaries exist for cur_month & prev_month
+            for m_idx, pm in enumerate([cur_month, prev_month]):
+                batch = (
+                    db.query(PayrollBatchRun)
+                    .filter(PayrollBatchRun.org_id == org.id, PayrollBatchRun.pay_month == pm)
+                    .first()
+                )
+                month_recs = (
+                    db.query(PayrollRecord)
+                    .filter(PayrollRecord.org_id == org.id, PayrollRecord.pay_month == pm)
+                    .all()
+                )
+                if month_recs:
+                    t_gross = round(sum(float(r.basic_salary) + float(r.hra) + float(r.lta or 0.0) + float(r.special_allowance or 0.0) + float(r.bonus) for r in month_recs), 2)
+                    t_ded = round(sum(float(r.tax_deduction) + float(r.pf_deduction) + float(r.pt_deduction or 0.0) + float(r.esi_employee or 0.0) + float(r.lwf_deduction or 0.0) for r in month_recs), 2)
+                    t_net = round(sum(float(r.net_salary) for r in month_recs), 2)
+                    if not batch:
+                        batch = PayrollBatchRun(
+                            org_id=org.id,
+                            pay_month=pm,
+                            status="Disbursed" if m_idx == 1 else "Approved",
+                            total_employees=len(month_recs),
+                            total_gross=t_gross,
+                            total_deductions=t_ded,
+                            total_net_pay=t_net,
+                            approved_by=lead.id if lead else None,
+                            approved_at=now,
+                            disbursed_at=now if m_idx == 1 else None,
+                            created_by=lead.id if lead else None,
+                        )
+                        db.add(batch)
+                        db.flush()
+                    for r in month_recs:
+                        if not r.batch_id:
+                            r.batch_id = batch.id
+
+            # Seed default subtasks on first 3 tasks if empty
+            starter_tasks = (
+                db.query(Task)
+                .filter(Task.org_id == org.id)
+                .order_by(Task.id.asc())
+                .limit(3)
+                .all()
+            )
+            for t_idx, st_task in enumerate(starter_tasks):
+                if not st_task.subtasks_json or st_task.subtasks_json.strip() in ("", "[]"):
+                    st_task.subtasks_json = json.dumps([
+                        {"id": f"st-{st_task.id}-1", "title": "Verify tenant isolation & unit assertions", "completed": True},
+                        {"id": f"st-{st_task.id}-2", "title": "Complete peer review & staging validation", "completed": t_idx == 2},
+                    ])
+                    if float(st_task.logged_hours or 0.0) == 0.0:
+                        st_task.logged_hours = round(float(st_task.estimated_hours or 4.0) * 0.5, 1)
 
             # Seed starter Announcement if empty
             if db.query(Announcement).filter(Announcement.org_id == org.id).count() == 0 and lead:

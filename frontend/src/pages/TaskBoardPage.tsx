@@ -4,9 +4,6 @@ import {
   CheckSquare,
   Calendar,
   AlertCircle,
-  ArrowRight,
-  ArrowLeft,
-  Check,
   Search,
   Filter,
   Layers,
@@ -19,27 +16,30 @@ import {
   Clock,
   Send,
   X,
+  CheckCircle2,
+  Circle,
+  GripVertical,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useWorkspaceControls, isWithinTimeframe } from '../context/WorkspaceControlsContext';
 import { useWebSocket } from '../hooks/useWebSocket';
 import { useLayout } from '../components/ui/LayoutContext';
-import { TaskItem, TeamMember } from '../types';
+import { ProjectItem, SubtaskItem, TaskItem, TeamMember } from '../types';
 import { API_BASE_URL } from '../config';
 import {
   PageHeader,
   Badge,
   Button,
-  Modal,
   Avatar,
   EmptyState,
   LoadingState,
 } from '../components/ui/Primitives';
 
 const COLUMNS = [
-  { id: 'Todo', title: 'To Do', dot: 'bg-slate-400' },
+  { id: 'Todo', title: 'Todo', dot: 'bg-slate-400' },
   { id: 'In Progress', title: 'In Progress', dot: 'bg-teal-600' },
-  { id: 'Done', title: 'Completed', dot: 'bg-emerald-500' },
+  { id: 'Pending Approval', title: 'Pending Approval', dot: 'bg-amber-500' },
+  { id: 'Done', title: 'Done', dot: 'bg-emerald-500' },
 ];
 
 const PRIORITY_RANK: Record<string, number> = {
@@ -56,6 +56,11 @@ const PRIORITY_TONE: Record<string, 'rose' | 'amber' | 'teal' | 'neutral'> = {
   Low: 'neutral',
 };
 
+function normalizeStatus(st: string): string {
+  if (st === 'In Review') return 'Pending Approval';
+  return st;
+}
+
 export const TaskBoardPage: React.FC = () => {
   const { user, token } = useAuth();
   const { openCreateModal, pushToast } = useLayout();
@@ -69,6 +74,7 @@ export const TaskBoardPage: React.FC = () => {
 
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [team, setTeam] = useState<TeamMember[]>([]);
+  const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -84,16 +90,21 @@ export const TaskBoardPage: React.FC = () => {
   const [sortBy, setSortBy] = useState<'newest' | 'due' | 'priority' | 'hours'>('newest');
   const [updatingTaskId, setUpdatingTaskId] = useState<number | null>(null);
 
-  // Task Detail Modal (comments, activity, edit)
+  // Drag & Drop State
+  const [draggedTaskId, setDraggedTaskId] = useState<number | null>(null);
+  const [dragOverCol, setDragOverCol] = useState<string | null>(null);
+
+  // Slide-over Task Detail Drawer
   const [detailTask, setDetailTask] = useState<TaskItem | null>(null);
   const [detailComments, setDetailComments] = useState<any[]>([]);
   const [detailActivities, setDetailActivities] = useState<any[]>([]);
   const [commentText, setCommentText] = useState('');
+  const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
+  const [loggedHoursInput, setLoggedHoursInput] = useState('0');
   const [isSavingDetail, setIsSavingDetail] = useState(false);
 
   const canManageAll = user?.role === 'Admin' || user?.role === 'Manager';
 
-  // Sync URL query params if navigated from KPI cards
   useEffect(() => {
     const st = searchParams.get('status');
     const ov = searchParams.get('overdue') === 'true';
@@ -119,13 +130,16 @@ export const TaskBoardPage: React.FC = () => {
     setIsLoading(true);
     setError(null);
     try {
-      const [tRes, teamRes] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/tasks`, { headers: { Authorization: `Bearer ${token}` } }),
-        fetch(`${API_BASE_URL}/api/team`, { headers: { Authorization: `Bearer ${token}` } }),
+      const headers = { Authorization: `Bearer ${token}` };
+      const [tRes, teamRes, projRes] = await Promise.all([
+        fetch(`${API_BASE_URL}/api/tasks`, { headers }),
+        fetch(`${API_BASE_URL}/api/team`, { headers }),
+        fetch(`${API_BASE_URL}/api/projects`, { headers }),
       ]);
       if (!tRes.ok) throw new Error(`Failed to load tasks (${tRes.status})`);
       setTasks(await tRes.json());
       if (teamRes.ok) setTeam(await teamRes.json());
+      if (projRes.ok) setProjects(await projRes.json());
     } catch (err: any) {
       setError(err.message || 'Unable to load task board');
     } finally {
@@ -142,6 +156,15 @@ export const TaskBoardPage: React.FC = () => {
     window.addEventListener('smartcorp:entity-created', onCreated);
     return () => window.removeEventListener('smartcorp:entity-created', onCreated);
   }, [fetchTasks]);
+
+  useEffect(() => {
+    if (!detailTask) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDetailTask(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [detailTask]);
 
   const handleTaskUpdatedWs = useCallback((payload: any) => {
     if (!payload) return;
@@ -180,6 +203,24 @@ export const TaskBoardPage: React.FC = () => {
     return false;
   };
 
+  const openTaskDetails = async (task: TaskItem) => {
+    setDetailTask(task);
+    setLoggedHoursInput(String(task.logged_hours ?? 0));
+    if (!token) return;
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/tasks/${task.id}/details`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setDetailComments(data.comments || []);
+        setDetailActivities(data.activities || []);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   const handlePatchTask = async (taskId: number, patch: Record<string, any>) => {
     if (!token) return;
     setUpdatingTaskId(taskId);
@@ -200,6 +241,7 @@ export const TaskBoardPage: React.FC = () => {
       setTasks((prev) => prev.map((t) => (t.id === taskId ? updatedTask : t)));
       if (detailTask?.id === taskId) {
         setDetailTask(updatedTask);
+        setLoggedHoursInput(String(updatedTask.logged_hours ?? 0));
         openTaskDetails(updatedTask);
       }
     } catch (err: any) {
@@ -209,21 +251,34 @@ export const TaskBoardPage: React.FC = () => {
     }
   };
 
-  const openTaskDetails = async (task: TaskItem) => {
-    setDetailTask(task);
-    if (!token) return;
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/tasks/${task.id}/details`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setDetailComments(data.comments || []);
-        setDetailActivities(data.activities || []);
-      }
-    } catch {
-      // ignore
-    }
+  const handleToggleSubtask = async (subId: string) => {
+    if (!detailTask || !canUpdateTask(detailTask)) return;
+    const nextSubs: SubtaskItem[] = (detailTask.subtasks || []).map((s) =>
+      s.id === subId ? { ...s, completed: !s.completed } : s
+    );
+    await handlePatchTask(detailTask.id, { subtasks: nextSubs });
+  };
+
+  const handleAddSubtask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detailTask || !newSubtaskTitle.trim() || !canUpdateTask(detailTask)) return;
+    const nextSubs: SubtaskItem[] = [
+      ...(detailTask.subtasks || []),
+      {
+        id: `st-${detailTask.id}-${Date.now()}`,
+        title: newSubtaskTitle.trim(),
+        completed: false,
+      },
+    ];
+    setNewSubtaskTitle('');
+    await handlePatchTask(detailTask.id, { subtasks: nextSubs });
+  };
+
+  const handleSaveLoggedHours = async () => {
+    if (!detailTask || !canUpdateTask(detailTask)) return;
+    const val = Math.max(0, Number(loggedHoursInput) || 0);
+    await handlePatchTask(detailTask.id, { logged_hours: val });
+    pushToast({ tone: 'success', title: 'Logged Hours Saved', message: `${val}h recorded on #${detailTask.id}.` });
   };
 
   const submitComment = async (e: React.FormEvent) => {
@@ -274,7 +329,7 @@ export const TaskBoardPage: React.FC = () => {
   const filteredTasks = useMemo(() => {
     const activeSearch = (searchQuery || globalSearch).trim();
     const list = tasks.filter((task) => {
-      if (!isWithinTimeframe(task.due_date || task.created_at, timeframe)) {
+      if (timeframe !== '30D' && !isWithinTimeframe(task.due_date || task.created_at, timeframe)) {
         return false;
       }
       if (filterAssignee !== 'all') {
@@ -286,11 +341,7 @@ export const TaskBoardPage: React.FC = () => {
       }
       if (filterPriority !== 'all' && task.priority !== filterPriority) return false;
       if (filterStatus !== 'all') {
-        if (filterStatus === 'Pending Approval') {
-          if (task.status !== 'Pending Approval' && task.status !== 'In Review') return false;
-        } else if (task.status !== filterStatus) {
-          return false;
-        }
+        if (normalizeStatus(task.status) !== normalizeStatus(filterStatus)) return false;
       }
       if (filterProjectId !== 'all' && String(task.project_id || '') !== filterProjectId) return false;
       if (filterOverdue) {
@@ -334,6 +385,7 @@ export const TaskBoardPage: React.FC = () => {
         assignee: t.assignee_name || 'Unassigned',
         project: t.project_name || '',
         estimated_hours: t.estimated_hours ?? 0,
+        logged_hours: t.logged_hours ?? 0,
         due_date: t.due_date || '',
         created_at: t.created_at || '',
       })),
@@ -357,11 +409,21 @@ export const TaskBoardPage: React.FC = () => {
     filterOverdue ||
     filterProjectId !== 'all';
 
+  const handleDropOnColumn = async (targetColId: string) => {
+    setDragOverCol(null);
+    if (draggedTaskId === null) return;
+    const task = tasks.find((t) => t.id === draggedTaskId);
+    setDraggedTaskId(null);
+    if (!task || !canUpdateTask(task)) return;
+    if (normalizeStatus(task.status) === targetColId) return;
+    await handlePatchTask(task.id, { status: targetColId });
+  };
+
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden bg-[#FAF9F6] dark:bg-[#09090B] text-text-primary">
+    <div className="flex-1 flex flex-col h-full overflow-hidden bg-[#FAF9F6] dark:bg-[#09090B] text-text-primary relative">
       <PageHeader
         title="Live Task Board"
-        subtitle="Kanban & list views with comments, activity history, and real-time tenant sync"
+        subtitle="Linear-style 4-stage Kanban & table views with slide-over subtasks, hours logging, and live project sync"
         icon={CheckSquare}
         badge={
           <Badge tone={isConnected ? 'emerald' : 'neutral'}>
@@ -371,12 +433,12 @@ export const TaskBoardPage: React.FC = () => {
         }
         actions={
           <div className="flex items-center space-x-2">
-            <div className="inline-flex rounded-lg p-0.5 bg-canvas border border-border">
+            <div className="inline-flex rounded-lg p-0.5 bg-canvas border border-[#E6E4DD] dark:border-zinc-800">
               <button
                 type="button"
                 onClick={() => setViewMode('kanban')}
                 className={`px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1 cursor-pointer ${
-                  viewMode === 'kanban' ? 'bg-surface text-text-primary shadow-2xs border border-border' : 'text-text-muted'
+                  viewMode === 'kanban' ? 'bg-white dark:bg-[#181B22] text-text-primary shadow-2xs border border-[#E6E4DD] dark:border-zinc-700' : 'text-text-muted'
                 }`}
               >
                 <LayoutGrid size={12} /> Kanban
@@ -385,10 +447,10 @@ export const TaskBoardPage: React.FC = () => {
                 type="button"
                 onClick={() => setViewMode('list')}
                 className={`px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1 cursor-pointer ${
-                  viewMode === 'list' ? 'bg-surface text-text-primary shadow-2xs border border-border' : 'text-text-muted'
+                  viewMode === 'list' ? 'bg-white dark:bg-[#181B22] text-text-primary shadow-2xs border border-[#E6E4DD] dark:border-zinc-700' : 'text-text-muted'
                 }`}
               >
-                <List size={12} /> List
+                <List size={12} /> Table View
               </button>
             </div>
             {canManageAll && (
@@ -414,16 +476,16 @@ export const TaskBoardPage: React.FC = () => {
               placeholder="Search tasks, assignees, projects..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-8 pr-3 py-1.5 bg-canvas border border-border rounded-lg text-xs text-text-primary w-56"
+              className="pl-8 pr-3 py-1.5 bg-canvas border border-[#E6E4DD] dark:border-zinc-800 rounded-lg text-xs text-text-primary w-52"
             />
           </div>
 
-          <div className="flex items-center space-x-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <Filter size={13} className="text-text-muted" />
             <select
               value={filterAssignee}
               onChange={(e) => setFilterAssignee(e.target.value)}
-              className="bg-canvas border border-border text-xs rounded-lg px-2.5 py-1.5"
+              className="bg-canvas border border-[#E6E4DD] dark:border-zinc-800 text-xs rounded-lg px-2.5 py-1.5"
             >
               <option value="all">All Assignees</option>
               <option value="unassigned">Unassigned</option>
@@ -435,7 +497,7 @@ export const TaskBoardPage: React.FC = () => {
             <select
               value={filterPriority}
               onChange={(e) => setFilterPriority(e.target.value)}
-              className="bg-canvas border border-border text-xs rounded-lg px-2.5 py-1.5"
+              className="bg-canvas border border-[#E6E4DD] dark:border-zinc-800 text-xs rounded-lg px-2.5 py-1.5"
             >
               <option value="all">All Priorities</option>
               <option value="Urgent">Urgent</option>
@@ -450,7 +512,7 @@ export const TaskBoardPage: React.FC = () => {
               className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
                 filterOverdue
                   ? 'bg-rose-500/10 text-rose-600 border-rose-500/30'
-                  : 'bg-canvas text-text-muted border-border hover:text-text-primary'
+                  : 'bg-canvas text-text-muted border-[#E6E4DD] dark:border-zinc-800 hover:text-text-primary'
               }`}
             >
               Overdue Only
@@ -459,7 +521,7 @@ export const TaskBoardPage: React.FC = () => {
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as any)}
-              className="bg-canvas border border-border text-xs rounded-lg px-2.5 py-1.5"
+              className="bg-canvas border border-[#E6E4DD] dark:border-zinc-800 text-xs rounded-lg px-2.5 py-1.5"
             >
               <option value="newest">Sort: Newest</option>
               <option value="due">Sort: Due Date</option>
@@ -479,7 +541,7 @@ export const TaskBoardPage: React.FC = () => {
           </div>
         </div>
 
-        <span className="text-[11px] font-mono text-text-muted">
+        <span className="text-[11px] font-mono text-text-muted tabular-nums">
           Showing {filteredTasks.length} of {tasks.length} tasks
         </span>
       </div>
@@ -497,18 +559,26 @@ export const TaskBoardPage: React.FC = () => {
         {isLoading && tasks.length === 0 ? (
           <LoadingState label="Loading tenant task board..." />
         ) : viewMode === 'kanban' ? (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5 min-h-full">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 min-h-full">
             {COLUMNS.map((col) => {
-              const colTasks = filteredTasks.filter((t) => {
-                if (col.id === 'Todo') return t.status === 'Todo';
-                if (col.id === 'In Progress')
-                  return t.status === 'In Progress' || t.status === 'In Review' || t.status === 'Pending Approval';
-                if (col.id === 'Done') return t.status === 'Done';
-                return false;
-              });
+              const colTasks = filteredTasks.filter((t) => normalizeStatus(t.status) === col.id);
+              const isDropTarget = dragOverCol === col.id;
 
               return (
-                <div key={col.id} className="flex flex-col rounded-xl bg-white dark:bg-[#111318] border border-[#E6E4DD] dark:border-zinc-800 overflow-hidden shadow-[0_1px_2px_rgba(17,19,24,0.03)]">
+                <div
+                  key={col.id}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragOverCol(col.id);
+                  }}
+                  onDragLeave={() => setDragOverCol((cur) => (cur === col.id ? null : cur))}
+                  onDrop={() => handleDropOnColumn(col.id)}
+                  className={`flex flex-col rounded-xl bg-white dark:bg-[#111318] border transition-colors overflow-hidden ${
+                    isDropTarget
+                      ? 'border-teal-600 ring-1 ring-teal-600/30'
+                      : 'border-[#E6E4DD] dark:border-zinc-800'
+                  }`}
+                >
                   <div className="p-3.5 border-b border-[#E6E4DD] dark:border-zinc-800 bg-subtle/60 flex items-center justify-between">
                     <div className="flex items-center space-x-2">
                       <span className={`w-2 h-2 rounded-full ${col.dot}`} />
@@ -520,18 +590,27 @@ export const TaskBoardPage: React.FC = () => {
                     </span>
                   </div>
 
-                  <div className="p-3 space-y-3 flex-1">
+                  <div className="p-3 space-y-2.5 flex-1">
                     {colTasks.length === 0 ? (
                       <div className="py-10 text-center text-xs text-text-muted border border-dashed border-[#E6E4DD] dark:border-zinc-800 rounded-lg">
-                        No tasks in {col.title}
+                        Drop tasks into {col.title}
                       </div>
                     ) : (
                       colTasks.map((task) => {
                         const isOverdue = task.status !== 'Done' && task.due_date && new Date(task.due_date) < now;
                         const editable = canUpdateTask(task);
+                        const subs = task.subtasks || [];
+                        const subsDone = subs.filter((s) => s.completed).length;
+
                         return (
                           <div
                             key={task.id}
+                            draggable={editable}
+                            onDragStart={() => setDraggedTaskId(task.id)}
+                            onDragEnd={() => {
+                              setDraggedTaskId(null);
+                              setDragOverCol(null);
+                            }}
                             onClick={() => openTaskDetails(task)}
                             className={`p-3.5 rounded-xl bg-[#FAF9F6] dark:bg-[#09090B] border transition-colors cursor-pointer space-y-2.5 ${
                               isOverdue
@@ -540,7 +619,10 @@ export const TaskBoardPage: React.FC = () => {
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <Badge tone={PRIORITY_TONE[task.priority] || 'neutral'}>{task.priority}</Badge>
+                              <div className="flex items-center gap-1.5">
+                                {editable && <GripVertical size={12} className="text-text-muted/60" />}
+                                <Badge tone={PRIORITY_TONE[task.priority] || 'neutral'}>{task.priority}</Badge>
+                              </div>
                               {isOverdue && <Badge tone="rose">Overdue</Badge>}
                             </div>
 
@@ -548,14 +630,21 @@ export const TaskBoardPage: React.FC = () => {
                               {task.title}
                             </h4>
 
-                            {task.project_name && (
-                              <div className="text-[10px] font-mono text-text-muted flex items-center gap-1">
-                                <Layers size={10} />
-                                <span className="truncate">{task.project_name}</span>
-                              </div>
-                            )}
+                            <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono text-text-muted">
+                              {task.project_name && (
+                                <span className="flex items-center gap-1 truncate max-w-[160px]">
+                                  <Layers size={10} />
+                                  <span className="truncate">{task.project_name}</span>
+                                </span>
+                              )}
+                              {subs.length > 0 && (
+                                <span className="inline-flex items-center gap-1 text-teal-600">
+                                  <CheckCircle2 size={10} /> {subsDone}/{subs.length}
+                                </span>
+                              )}
+                            </div>
 
-                            <div className="pt-2 border-t border-border flex items-center justify-between text-[11px]">
+                            <div className="pt-2 border-t border-[#E6E4DD] dark:border-zinc-800 flex items-center justify-between text-[11px]">
                               <div className="flex items-center gap-1.5 min-w-0">
                                 <Avatar
                                   name={task.assignee_name || 'U'}
@@ -565,8 +654,8 @@ export const TaskBoardPage: React.FC = () => {
                                 />
                                 <span className="truncate text-text-muted">{task.assignee_name}</span>
                               </div>
-                              <div className="flex items-center gap-2 font-mono text-[10px] text-text-muted shrink-0">
-                                <span>{task.estimated_hours}h</span>
+                              <div className="flex items-center gap-2 font-mono text-[10px] text-text-muted shrink-0 tabular-nums">
+                                <span>{task.logged_hours ? `${task.logged_hours}/` : ''}{task.estimated_hours}h</span>
                                 {task.due_date && (
                                   <span className={isOverdue ? 'text-rose-600 font-semibold' : ''}>
                                     {new Date(task.due_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
@@ -577,33 +666,20 @@ export const TaskBoardPage: React.FC = () => {
 
                             {editable && (
                               <div
-                                className="flex items-center justify-end gap-1 pt-1"
+                                className="flex items-center justify-between gap-1 pt-1"
                                 onClick={(e) => e.stopPropagation()}
                               >
-                                {col.id !== 'Todo' && (
-                                  <button
-                                    type="button"
-                                    disabled={updatingTaskId === task.id}
-                                    onClick={() => handlePatchTask(task.id, { status: col.id === 'Done' ? 'In Progress' : 'Todo' })}
-                                    className="px-2 py-1 rounded text-[10px] bg-surface border border-border hover:bg-subtle inline-flex items-center gap-1 cursor-pointer"
-                                  >
-                                    <ArrowLeft size={10} /> Back
-                                  </button>
-                                )}
-                                {col.id !== 'Done' && (
-                                  <button
-                                    type="button"
-                                    disabled={updatingTaskId === task.id}
-                                    onClick={() => handlePatchTask(task.id, { status: col.id === 'Todo' ? 'In Progress' : 'Done' })}
-                                    className="px-2 py-1 rounded text-[10px] bg-teal-600 text-white hover:bg-teal-700 inline-flex items-center gap-1 cursor-pointer"
-                                  >
-                                    {col.id === 'Todo' ? (
-                                      <>Start <ArrowRight size={10} /></>
-                                    ) : (
-                                      <>Complete <Check size={10} /></>
-                                    )}
-                                  </button>
-                                )}
+                                <span className="text-[10px] font-mono text-text-muted">Stage:</span>
+                                <select
+                                  disabled={updatingTaskId === task.id}
+                                  value={normalizeStatus(task.status)}
+                                  onChange={(e) => handlePatchTask(task.id, { status: e.target.value })}
+                                  className="bg-white dark:bg-[#111318] border border-[#E6E4DD] dark:border-zinc-800 rounded px-2 py-0.5 text-[10px] font-mono cursor-pointer"
+                                >
+                                  {COLUMNS.map((c) => (
+                                    <option key={c.id} value={c.id}>{c.title}</option>
+                                  ))}
+                                </select>
                               </div>
                             )}
                           </div>
@@ -629,22 +705,25 @@ export const TaskBoardPage: React.FC = () => {
             }
           />
         ) : (
-          <div className="rounded-xl border border-border bg-surface overflow-x-auto">
+          <div className="rounded-xl border border-[#E6E4DD] dark:border-zinc-800 bg-white dark:bg-[#111318] overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-border bg-subtle/60 text-[10px] font-mono uppercase tracking-wider text-text-muted">
+                <tr className="border-b border-[#E6E4DD] dark:border-zinc-800 bg-subtle/60 text-[10px] font-mono uppercase tracking-wider text-text-muted">
                   <th className="py-3 px-4">Task</th>
                   <th className="py-3 px-4">Project</th>
                   <th className="py-3 px-4">Assignee</th>
                   <th className="py-3 px-4">Priority</th>
                   <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4">Subtasks</th>
                   <th className="py-3 px-4">Due Date</th>
-                  <th className="py-3 px-4 text-right">Est. Hours</th>
+                  <th className="py-3 px-4 text-right">Logged / Est</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody className="divide-y divide-[#E6E4DD] dark:divide-zinc-800">
                 {filteredTasks.map((task) => {
                   const isOverdue = task.status !== 'Done' && task.due_date && new Date(task.due_date) < now;
+                  const subs = task.subtasks || [];
+                  const subsDone = subs.filter((s) => s.completed).length;
                   return (
                     <tr
                       key={task.id}
@@ -670,7 +749,12 @@ export const TaskBoardPage: React.FC = () => {
                         <Badge tone={PRIORITY_TONE[task.priority] || 'neutral'}>{task.priority}</Badge>
                       </td>
                       <td className="py-3 px-4">
-                        <Badge tone={task.status === 'Done' ? 'emerald' : 'teal'}>{task.status}</Badge>
+                        <Badge tone={task.status === 'Done' ? 'emerald' : 'teal'}>
+                          {normalizeStatus(task.status)}
+                        </Badge>
+                      </td>
+                      <td className="py-3 px-4 font-mono text-[11px] text-text-muted tabular-nums">
+                        {subs.length > 0 ? `${subsDone}/${subs.length}` : '—'}
                       </td>
                       <td className="py-3 px-4 font-mono text-[11px]">
                         {task.due_date ? (
@@ -681,7 +765,9 @@ export const TaskBoardPage: React.FC = () => {
                           '—'
                         )}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono">{task.estimated_hours}h</td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums">
+                        {task.logged_hours ?? 0}h / {task.estimated_hours}h
+                      </td>
                     </tr>
                   );
                 })}
@@ -691,128 +777,240 @@ export const TaskBoardPage: React.FC = () => {
         )}
       </div>
 
-      {/* Task Detail Modal with Edit + Comments + Activity */}
-      <Modal
-        open={!!detailTask}
-        onClose={() => setDetailTask(null)}
-        title={detailTask?.title || 'Task Details'}
-        subtitle={detailTask ? `Task #${detailTask.id} • ${detailTask.project_name || 'General'}` : undefined}
-        icon={CheckSquare}
-        maxWidth="max-w-2xl"
-      >
-        {detailTask && (
-          <div className="space-y-5 text-xs">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div>
-                <label className="block text-[10px] font-mono uppercase text-text-muted mb-1">Status</label>
-                <select
-                  disabled={!canUpdateTask(detailTask)}
-                  value={detailTask.status}
-                  onChange={(e) => handlePatchTask(detailTask.id, { status: e.target.value })}
-                  className="w-full bg-canvas border border-border rounded-lg px-2.5 py-1.5 text-xs"
-                >
-                  <option value="Todo">Todo</option>
-                  <option value="In Progress">In Progress</option>
-                  <option value="Pending Approval">Pending Approval</option>
-                  <option value="Done">Done</option>
-                </select>
+      {/* Right Slide-Over Task Detail Drawer */}
+      {detailTask && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-[1px]"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDetailTask(null);
+          }}
+        >
+          <div className="w-full max-w-xl h-full bg-white dark:bg-[#111318] border-l border-[#E6E4DD] dark:border-zinc-800 shadow-2xl flex flex-col overflow-hidden">
+            {/* Drawer Header */}
+            <div className="px-5 py-4 border-b border-[#E6E4DD] dark:border-zinc-800 flex items-start justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-[11px] font-mono text-text-muted">
+                  <span>TASK-{detailTask.id}</span>
+                  <span>•</span>
+                  <span>{detailTask.project_name || 'General'}</span>
+                </div>
+                <h3 className="text-base font-semibold text-text-primary mt-0.5 leading-snug">
+                  {detailTask.title}
+                </h3>
               </div>
-              <div>
-                <label className="block text-[10px] font-mono uppercase text-text-muted mb-1">Priority</label>
-                <select
-                  disabled={!canManageAll}
-                  value={detailTask.priority}
-                  onChange={(e) => handlePatchTask(detailTask.id, { priority: e.target.value })}
-                  className="w-full bg-canvas border border-border rounded-lg px-2.5 py-1.5 text-xs"
-                >
-                  <option value="Low">Low</option>
-                  <option value="Medium">Medium</option>
-                  <option value="High">High</option>
-                  <option value="Urgent">Urgent</option>
-                </select>
+              <button
+                type="button"
+                onClick={() => setDetailTask(null)}
+                className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-subtle cursor-pointer"
+                aria-label="Close drawer"
+              >
+                <X size={16} strokeWidth={1.75} />
+              </button>
+            </div>
+
+            {/* Drawer Body */}
+            <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[10px] font-mono uppercase text-text-muted mb-1">Status</label>
+                  <select
+                    disabled={!canUpdateTask(detailTask)}
+                    value={normalizeStatus(detailTask.status)}
+                    onChange={(e) => handlePatchTask(detailTask.id, { status: e.target.value })}
+                    className="w-full bg-canvas border border-[#E6E4DD] dark:border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs"
+                  >
+                    {COLUMNS.map((c) => (
+                      <option key={c.id} value={c.id}>{c.title}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-mono uppercase text-text-muted mb-1">Priority</label>
+                  <select
+                    disabled={!canManageAll}
+                    value={detailTask.priority}
+                    onChange={(e) => handlePatchTask(detailTask.id, { priority: e.target.value })}
+                    className="w-full bg-canvas border border-[#E6E4DD] dark:border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="Low">Low</option>
+                    <option value="Medium">Medium</option>
+                    <option value="High">High</option>
+                    <option value="Urgent">Urgent</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-mono uppercase text-text-muted mb-1">Assignee</label>
+                  <select
+                    disabled={!canManageAll}
+                    value={detailTask.assignee_id || 0}
+                    onChange={(e) => handlePatchTask(detailTask.id, { assignee_id: Number(e.target.value) })}
+                    className="w-full bg-canvas border border-[#E6E4DD] dark:border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs"
+                  >
+                    <option value={0}>Unassigned</option>
+                    {team.map((m) => (
+                      <option key={m.id} value={m.id}>{m.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-mono uppercase text-text-muted mb-1">Project</label>
+                  <select
+                    disabled={!canManageAll}
+                    value={detailTask.project_id || 0}
+                    onChange={(e) => handlePatchTask(detailTask.id, { project_id: Number(e.target.value) })}
+                    className="w-full bg-canvas border border-[#E6E4DD] dark:border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs"
+                  >
+                    <option value={0}>Unlinked</option>
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-mono uppercase text-text-muted mb-1">Due Date</label>
+                  <input
+                    type="date"
+                    disabled={!canManageAll}
+                    value={detailTask.due_date ? detailTask.due_date.slice(0, 10) : ''}
+                    onChange={(e) => handlePatchTask(detailTask.id, { due_date: e.target.value })}
+                    className="w-full bg-canvas border border-[#E6E4DD] dark:border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-mono uppercase text-text-muted mb-1">
+                    Log Hours (Est: {detailTask.estimated_hours}h)
+                  </label>
+                  <div className="flex gap-1">
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      disabled={!canUpdateTask(detailTask)}
+                      value={loggedHoursInput}
+                      onChange={(e) => setLoggedHoursInput(e.target.value)}
+                      className="w-full bg-canvas border border-[#E6E4DD] dark:border-zinc-800 rounded-lg px-2 py-1.5 text-xs font-mono"
+                    />
+                    {canUpdateTask(detailTask) && (
+                      <Button variant="secondary" size="sm" onClick={handleSaveLoggedHours}>
+                        <Clock size={11} />
+                      </Button>
+                    )}
+                  </div>
+                </div>
               </div>
-              <div>
-                <label className="block text-[10px] font-mono uppercase text-text-muted mb-1">Assignee</label>
-                <select
-                  disabled={!canManageAll}
-                  value={detailTask.assignee_id || 0}
-                  onChange={(e) => handlePatchTask(detailTask.id, { assignee_id: Number(e.target.value) })}
-                  className="w-full bg-canvas border border-border rounded-lg px-2.5 py-1.5 text-xs"
-                >
-                  <option value={0}>Unassigned</option>
-                  {team.map((m) => (
-                    <option key={m.id} value={m.id}>{m.name}</option>
-                  ))}
-                </select>
+
+              {detailTask.description && (
+                <div className="p-3 rounded-lg bg-canvas border border-[#E6E4DD] dark:border-zinc-800 text-text-muted leading-relaxed">
+                  {detailTask.description}
+                </div>
+              )}
+
+              {/* Subtasks Checklist */}
+              <div className="space-y-2.5 pt-3 border-t border-[#E6E4DD] dark:border-zinc-800">
+                <div className="flex items-center justify-between text-[10px] font-mono uppercase text-text-muted">
+                  <span>Subtasks ({(detailTask.subtasks || []).filter((s) => s.completed).length}/{(detailTask.subtasks || []).length})</span>
+                </div>
+                <div className="space-y-1.5">
+                  {(detailTask.subtasks || []).length === 0 ? (
+                    <div className="text-text-muted italic">No subtasks yet.</div>
+                  ) : (
+                    (detailTask.subtasks || []).map((sub) => (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        disabled={!canUpdateTask(detailTask)}
+                        onClick={() => handleToggleSubtask(sub.id)}
+                        className="w-full text-left p-2.5 rounded-lg bg-canvas border border-[#E6E4DD] dark:border-zinc-800 hover:border-teal-600/40 flex items-center gap-2.5 cursor-pointer"
+                      >
+                        {sub.completed ? (
+                          <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
+                        ) : (
+                          <Circle size={14} className="text-text-muted shrink-0" />
+                        )}
+                        <span className={sub.completed ? 'line-through text-text-muted' : 'text-text-primary'}>
+                          {sub.title}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+
+                {canUpdateTask(detailTask) && (
+                  <form onSubmit={handleAddSubtask} className="flex gap-2">
+                    <input
+                      type="text"
+                      value={newSubtaskTitle}
+                      onChange={(e) => setNewSubtaskTitle(e.target.value)}
+                      placeholder="Add a subtask..."
+                      className="flex-1 bg-canvas border border-[#E6E4DD] dark:border-zinc-800 rounded-lg px-3 py-1.5 text-xs"
+                    />
+                    <Button type="submit" variant="secondary" size="sm">
+                      <Plus size={12} /> Add
+                    </Button>
+                  </form>
+                )}
               </div>
-              <div>
-                <label className="block text-[10px] font-mono uppercase text-text-muted mb-1">Est. Hours</label>
-                <div className="px-2.5 py-1.5 rounded-lg bg-canvas border border-border font-mono flex items-center gap-1">
-                  <Clock size={12} className="text-text-muted" /> {detailTask.estimated_hours}h
+
+              {/* Comments */}
+              <div className="space-y-2.5 pt-3 border-t border-[#E6E4DD] dark:border-zinc-800">
+                <div className="flex items-center space-x-1.5 text-[10px] font-mono uppercase text-text-muted">
+                  <MessageSquare size={12} />
+                  <span>Comments ({detailComments.length})</span>
+                </div>
+                <div className="space-y-2 max-h-44 overflow-y-auto">
+                  {detailComments.length === 0 ? (
+                    <div className="text-text-muted italic">No comments yet.</div>
+                  ) : (
+                    detailComments.map((c) => (
+                      <div key={c.id} className="p-2.5 rounded-lg bg-canvas border border-[#E6E4DD] dark:border-zinc-800">
+                        <div className="flex items-center justify-between text-[10px] font-mono text-text-muted">
+                          <span className="font-semibold text-text-primary">{c.user_name}</span>
+                          <span>{c.created_at ? new Date(c.created_at).toLocaleString() : ''}</span>
+                        </div>
+                        <p className="mt-1 text-text-primary">{c.content}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <form onSubmit={submitComment} className="flex gap-2">
+                  <input
+                    type="text"
+                    value={commentText}
+                    onChange={(e) => setCommentText(e.target.value)}
+                    placeholder="Write a comment or update..."
+                    className="flex-1 bg-canvas border border-[#E6E4DD] dark:border-zinc-800 rounded-lg px-3 py-1.5 text-xs"
+                  />
+                  <Button type="submit" variant="primary" size="sm" isLoading={isSavingDetail}>
+                    <Send size={12} /> Post
+                  </Button>
+                </form>
+              </div>
+
+              {/* Activity History */}
+              <div className="space-y-2 pt-3 border-t border-[#E6E4DD] dark:border-zinc-800">
+                <div className="text-[10px] font-mono uppercase text-text-muted">Activity History</div>
+                <div className="space-y-1 max-h-32 overflow-y-auto text-[11px] font-mono text-text-muted">
+                  {detailActivities.length === 0 ? (
+                    <div>Task created.</div>
+                  ) : (
+                    detailActivities.map((a) => (
+                      <div key={a.id}>
+                        • <strong>{a.user_name}</strong>: {a.details} ({a.created_at ? new Date(a.created_at).toLocaleDateString() : ''})
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
             </div>
 
-            {detailTask.description && (
-              <div className="p-3 rounded-lg bg-canvas border border-border text-text-muted">
-                {detailTask.description}
-              </div>
-            )}
-
-            {/* Comments */}
-            <div className="space-y-2.5 pt-2 border-t border-border">
-              <div className="flex items-center space-x-1.5 text-[10px] font-mono uppercase text-text-muted">
-                <MessageSquare size={12} />
-                <span>Comments ({detailComments.length})</span>
-              </div>
-              <div className="space-y-2 max-h-40 overflow-y-auto">
-                {detailComments.length === 0 ? (
-                  <div className="text-text-muted italic">No comments yet.</div>
-                ) : (
-                  detailComments.map((c) => (
-                    <div key={c.id} className="p-2.5 rounded-lg bg-canvas border border-border">
-                      <div className="flex items-center justify-between text-[10px] font-mono text-text-muted">
-                        <span className="font-semibold text-text-primary">{c.user_name}</span>
-                        <span>{c.created_at ? new Date(c.created_at).toLocaleString() : ''}</span>
-                      </div>
-                      <p className="mt-1 text-text-primary">{c.content}</p>
-                    </div>
-                  ))
-                )}
-              </div>
-
-              <form onSubmit={submitComment} className="flex gap-2">
-                <input
-                  type="text"
-                  value={commentText}
-                  onChange={(e) => setCommentText(e.target.value)}
-                  placeholder="Write a comment or update..."
-                  className="flex-1 bg-canvas border border-border rounded-lg px-3 py-1.5 text-xs"
-                />
-                <Button type="submit" variant="primary" size="sm" isLoading={isSavingDetail}>
-                  <Send size={12} /> Post
-                </Button>
-              </form>
-            </div>
-
-            {/* Activity History */}
-            <div className="space-y-2 pt-2 border-t border-border">
-              <div className="text-[10px] font-mono uppercase text-text-muted">Activity History</div>
-              <div className="space-y-1 max-h-28 overflow-y-auto text-[11px] font-mono text-text-muted">
-                {detailActivities.length === 0 ? (
-                  <div>Task created.</div>
-                ) : (
-                  detailActivities.map((a) => (
-                    <div key={a.id}>
-                      • <strong>{a.user_name}</strong>: {a.details} ({a.created_at ? new Date(a.created_at).toLocaleDateString() : ''})
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
             {canManageAll && (
-              <div className="pt-3 border-t border-border flex justify-between items-center">
+              <div className="px-5 py-3 border-t border-[#E6E4DD] dark:border-zinc-800 flex justify-between items-center shrink-0 bg-subtle/40">
                 <span className="text-[11px] text-text-muted font-mono">
                   <Calendar size={11} className="inline mr-1" />
                   Created {new Date(detailTask.created_at).toLocaleDateString()}
@@ -823,8 +1021,8 @@ export const TaskBoardPage: React.FC = () => {
               </div>
             )}
           </div>
-        )}
-      </Modal>
+        </div>
+      )}
     </div>
   );
 };

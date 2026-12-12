@@ -1,6 +1,7 @@
 import json
 import os
-from datetime import datetime, timezone
+import re
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 import google.generativeai as genai
 from sqlalchemy.orm import Session
@@ -178,22 +179,102 @@ def _build_user_operational_context(db: Session, user: User) -> Dict[str, Any]:
     }
 
 
-def _detect_sensitive_action_proposal(message: str) -> Optional[Dict[str, Any]]:
+def _detect_sensitive_action_proposal(
+    message: str,
+    user: User,
+    db: Session,
+    rag_citations: Optional[List[Dict[str, Any]]] = None,
+) -> Optional[Dict[str, Any]]:
     low = message.lower()
-    if any(k in low for k in ["apply for leave", "submit leave", "request leave", "book pto", "take leave"]):
+    today = datetime.now(timezone.utc).date()
+    policy_cit = rag_citations[0] if rag_citations else None
+
+    if any(k in low for k in ["apply for leave", "submit leave", "request leave", "book pto", "take leave", "leave request"]):
+        leave_type = "Casual Leave"
+        if "sick" in low:
+            leave_type = "Sick Leave"
+        elif "earned" in low or "annual" in low or "pto" in low:
+            leave_type = "Earned Leave"
+        elif "unpaid" in low or "lop" in low:
+            leave_type = "Unpaid Leave"
+
+        date_matches = re.findall(r"\b(\d{4}-\d{2}-\d{2})\b", message)
+        start_d = date_matches[0] if len(date_matches) >= 1 else (today + timedelta(days=2)).isoformat()
+        end_d = date_matches[1] if len(date_matches) >= 2 else start_d
         return {
             "action_type": "APPLY_LEAVE",
-            "title": "Submit Leave Request",
-            "description": "Creating a leave request modifies HR records and routes to your manager. Confirm below to navigate or submit.",
+            "title": f"Submit {leave_type} Proposal",
+            "description": f"Proposed {leave_type} from {start_d} to {end_d}. Requires your confirmation before writing to Leave Management.",
             "route": "/leaves",
+            "policy_citation": policy_cit,
+            "proposed_payload": {
+                "leave_type": leave_type,
+                "start_date": start_d,
+                "end_date": end_d,
+                "reason": message.strip()[:240],
+            },
         }
-    if any(k in low for k in ["create task", "assign task", "add a task", "delete task"]):
+
+    if any(k in low for k in ["create task", "assign task", "add task", "add a task", "new task"]):
+        clean_title = re.sub(
+            r"^(please\s+)?(create|assign|add)\s+(a\s+)?(new\s+)?task(\s+to|\s+for|\s*:)?\s*",
+            "",
+            message.strip(),
+            flags=re.IGNORECASE,
+        ).strip()
+        if not clean_title or len(clean_title) < 3:
+            clean_title = "Follow-up Operational Deliverable"
+        prio = "High" if any(w in low for w in ["urgent", "high", "critical", "asap"]) else "Medium"
+        due_match = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", message)
+        due_str = due_match.group(1) if due_match else (today + timedelta(days=3)).isoformat()
+
+        org_users = db.query(User).filter(User.org_id == user.org_id, User.is_active == True).all()
+        assignee_id = user.id
+        assignee_name = user.name
+        for m in org_users:
+            if re.search(r"\b" + re.escape(m.name.split()[0]) + r"\b", message, re.IGNORECASE):
+                assignee_id = m.id
+                assignee_name = m.name
+                break
+
         return {
-            "action_type": "MANAGE_TASK",
-            "title": "Task Modification",
-            "description": "Creating or modifying tasks updates the live team board and audit trail. Please confirm before proceeding.",
+            "action_type": "CREATE_TASK",
+            "title": "Create Task on Kanban Board",
+            "description": f"Proposed task '{clean_title[:80]}' assigned to {assignee_name} ({prio} priority, due {due_str}).",
             "route": "/tasks",
+            "policy_citation": policy_cit,
+            "proposed_payload": {
+                "title": clean_title[:160],
+                "priority": prio,
+                "assignee_id": assignee_id,
+                "assignee_name": assignee_name,
+                "due_date": due_str,
+                "estimated_hours": 4.0,
+            },
         }
+
+    if any(k in low for k in ["schedule meeting", "schedule a meeting", "book meeting", "set up a meeting", "calendar event"]):
+        clean_title = re.sub(
+            r"^(please\s+)?(schedule|book|set up)\s+(a\s+)?(meeting|sync|call)(\s+for|\s+about|\s+with|\s*:)?\s*",
+            "",
+            message.strip(),
+            flags=re.IGNORECASE,
+        ).strip() or "Team Sync & Alignment"
+        tmrw = (today + timedelta(days=1)).isoformat()
+        return {
+            "action_type": "SCHEDULE_MEETING",
+            "title": "Schedule Calendar Meeting",
+            "description": f"Proposed meeting '{clean_title[:80]}' on {tmrw} at 10:00 AM UTC (30 mins).",
+            "route": "/calendar",
+            "policy_citation": policy_cit,
+            "proposed_payload": {
+                "title": clean_title[:140],
+                "start_time": f"{tmrw}T10:00:00+00:00",
+                "duration_minutes": 30,
+                "location": "Google Meet / Conference Room",
+            },
+        }
+
     return None
 
 
@@ -224,19 +305,26 @@ def run_unified_assistant(db: Session, user: User, message: str) -> Dict[str, An
     }
 
     # Query Company Brain RAG (strictly tenant & role-permission filtered)
+    doc_acl_map = {d.filename: (d.access_level or "all") for d in org_docs}
     rag_res = ask_knowledge_base(
         question=clean_msg,
         org_id=user.org_id,
         allowed_filenames=allowed_filenames,
+        user_role=user.role,
     )
-    rag_citations = rag_res.get("citations") or []
+    rag_citations = [
+        {**c, "access_level": doc_acl_map.get(c["filename"], c.get("access_level", "all"))}
+        for c in (rag_res.get("citations") or [])
+    ]
     rag_has_evidence = (
         len(rag_citations) > 0
         and "Insufficient evidence in uploaded documents." not in rag_res.get("answer", "")
     )
 
     op_ctx = _build_user_operational_context(db, user)
-    pending_confirmation = _detect_sensitive_action_proposal(clean_msg)
+    pending_confirmation = _detect_sensitive_action_proposal(
+        clean_msg, user, db, rag_citations=rag_citations if rag_has_evidence else None
+    )
 
     # Recent conversation history for multi-turn context
     history_rows = (

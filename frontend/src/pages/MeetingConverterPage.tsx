@@ -53,6 +53,7 @@ export const MeetingConverterPage: React.FC = () => {
   const [summary, setSummary] = useState('');
   const [keyPoints, setKeyPoints] = useState<string[]>([]);
   const [decisions, setDecisions] = useState<string[]>([]);
+  const [blockers, setBlockers] = useState<string[]>([]);
   const [participants, setParticipants] = useState<string[]>([]);
   const [minutesMarkdown, setMinutesMarkdown] = useState('');
   const [draftTasks, setDraftTasks] = useState<DraftTask[]>([]);
@@ -130,6 +131,7 @@ export const MeetingConverterPage: React.FC = () => {
       setSummary(data.summary || '');
       setKeyPoints(data.key_points || []);
       setDecisions(data.decisions || []);
+      setBlockers(data.blockers || []);
       setParticipants(data.participants || []);
       setMinutesMarkdown(data.minutes_markdown || '');
       setDraftTasks(data.tasks || []);
@@ -167,6 +169,7 @@ export const MeetingConverterPage: React.FC = () => {
       setSummary(data.summary || '');
       setKeyPoints(data.key_points || []);
       setDecisions(data.decisions || []);
+      setBlockers(data.blockers || []);
       setParticipants(data.participants || []);
       setMinutesMarkdown(data.minutes_markdown || '');
       setDraftTasks(data.tasks || []);
@@ -413,12 +416,28 @@ export const MeetingConverterPage: React.FC = () => {
                   </ul>
                 </div>
               )}
-              {decisions.length > 0 && (
-                <div>
-                  <div className="text-[10px] font-mono uppercase text-emerald-600 mb-1">Confirmed Decisions</div>
-                  <ul className="list-disc pl-4 space-y-1 text-text-primary">
-                    {decisions.map((d, idx) => <li key={idx}>{d}</li>)}
-                  </ul>
+              {(decisions.length > 0 || blockers.length > 0) && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  {decisions.length > 0 && (
+                    <div className="p-3 rounded-lg bg-emerald-500/[0.06] border border-emerald-500/20">
+                      <div className="text-[10px] font-mono uppercase text-emerald-600 font-semibold mb-1">
+                        Key Decisions
+                      </div>
+                      <ul className="list-disc pl-4 space-y-1 text-text-primary">
+                        {decisions.map((d, idx) => <li key={idx}>{d}</li>)}
+                      </ul>
+                    </div>
+                  )}
+                  {blockers.length > 0 && (
+                    <div className="p-3 rounded-lg bg-rose-500/[0.06] border border-rose-500/20">
+                      <div className="text-[10px] font-mono uppercase text-rose-600 font-semibold mb-1">
+                        Blockers & Risks
+                      </div>
+                      <ul className="list-disc pl-4 space-y-1 text-text-primary">
+                        {blockers.map((b, idx) => <li key={idx}>{b}</li>)}
+                      </ul>
+                    </div>
+                  )}
                 </div>
               )}
             </Card>

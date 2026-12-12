@@ -1,5 +1,6 @@
 import json
 import os
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, Field
@@ -9,12 +10,15 @@ from backend.auth import get_current_user, require_roles
 from backend.database import get_db
 from backend.models import (
     AssistantMessage,
+    CalendarEvent,
     Document,
+    LeaveBalance,
     LeaveRequest,
     MeetingRecord,
     Notification,
     Project,
     Task,
+    TaskActivity,
     User,
 )
 from backend.permissions import can_access_document
@@ -343,6 +347,164 @@ def chat_with_unified_assistant(
     db: Session = Depends(get_db),
 ):
     return run_unified_assistant(db, current_user, payload.message)
+
+
+class AssistantExecuteRequest(BaseModel):
+    action_type: str
+    payload: Dict[str, Any] = {}
+
+
+@router.post("/api/assistant/execute")
+async def execute_assistant_proposal(
+    req: AssistantExecuteRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    action_type = req.action_type.strip().upper()
+    data = req.payload or {}
+
+    if action_type == "CREATE_TASK":
+        if current_user.role not in ("Admin", "Manager"):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only Admins and Managers can create tasks on the team Kanban board.",
+            )
+        title = str(data.get("title") or "Assistant Task").strip()
+        prio = str(data.get("priority") or "Medium")
+        if prio not in ("Low", "Medium", "High", "Urgent"):
+            prio = "Medium"
+        assignee_id = data.get("assignee_id") or current_user.id
+        assignee = db.query(User).filter(User.id == int(assignee_id), User.org_id == current_user.org_id).first()
+        proj = db.query(Project).filter(Project.org_id == current_user.org_id).first()
+        due_dt = None
+        if data.get("due_date"):
+            try:
+                due_dt = datetime.strptime(str(data["due_date"])[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            except Exception:
+                due_dt = None
+        task = Task(
+            org_id=current_user.org_id,
+            project_id=proj.id if proj else None,
+            assignee_id=assignee.id if assignee else current_user.id,
+            created_by=current_user.id,
+            title=title[:250],
+            status="Todo",
+            priority=prio,
+            estimated_hours=float(data.get("estimated_hours") or 4.0),
+            due_date=due_dt,
+        )
+        db.add(task)
+        db.commit()
+        db.refresh(task)
+        db.add(
+            TaskActivity(
+                org_id=current_user.org_id,
+                task_id=task.id,
+                user_id=current_user.id,
+                user_name=current_user.name,
+                action="CREATED_BY_AI",
+                details=f"Confirmed via SmartCorp AI Assistant ({prio} priority).",
+            )
+        )
+        db.commit()
+        await record_audit_and_broadcast(
+            db=db,
+            user=current_user,
+            action="ASSISTANT_TASK_CREATED",
+            resource_type="task",
+            resource_id=str(task.id),
+            details=f"{current_user.name} confirmed AI proposal to create task #{task.id} '{task.title}'.",
+            ws_event_type="TASK_UPDATED",
+            ws_payload={"id": task.id, "title": task.title, "status": task.status},
+        )
+        return {"executed": True, "action_type": action_type, "message": f"Task #{task.id} '{task.title}' added to Kanban board.", "route": "/tasks"}
+
+    if action_type == "APPLY_LEAVE":
+        leave_type = str(data.get("leave_type") or "Casual Leave")
+        if leave_type not in ("Casual Leave", "Sick Leave", "Earned Leave", "Unpaid Leave"):
+            leave_type = "Casual Leave"
+        try:
+            s_dt = datetime.strptime(str(data.get("start_date"))[:10], "%Y-%m-%d").date()
+            e_dt = datetime.strptime(str(data.get("end_date") or data.get("start_date"))[:10], "%Y-%m-%d").date()
+        except Exception:
+            s_dt = (datetime.now(timezone.utc) + timedelta(days=2)).date()
+            e_dt = s_dt
+        if e_dt < s_dt:
+            e_dt = s_dt
+        days_cnt = max(1.0, float((e_dt - s_dt).days + 1))
+
+        if leave_type != "Unpaid Leave":
+            bal = (
+                db.query(LeaveBalance)
+                .filter(
+                    LeaveBalance.org_id == current_user.org_id,
+                    LeaveBalance.user_id == current_user.id,
+                    LeaveBalance.leave_type == leave_type,
+                    LeaveBalance.year == s_dt.year,
+                )
+                .first()
+            )
+            if bal and (float(bal.total_days) - float(bal.used_days)) < days_cnt:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Insufficient {leave_type} balance.")
+
+        lv = LeaveRequest(
+            org_id=current_user.org_id,
+            user_id=current_user.id,
+            leave_type=leave_type,
+            start_date=s_dt,
+            end_date=e_dt,
+            days_count=days_cnt,
+            reason=str(data.get("reason") or "Submitted via SmartCorp AI Assistant")[:500],
+            status="Pending",
+        )
+        db.add(lv)
+        db.commit()
+        db.refresh(lv)
+        await record_audit_and_broadcast(
+            db=db,
+            user=current_user,
+            action="ASSISTANT_LEAVE_REQUESTED",
+            resource_type="leave",
+            resource_id=str(lv.id),
+            details=f"{current_user.name} confirmed AI proposal for {leave_type} ({s_dt} to {e_dt}).",
+            ws_event_type="LEAVE_UPDATED",
+            ws_payload={"id": lv.id, "status": lv.status},
+        )
+        return {"executed": True, "action_type": action_type, "message": f"{leave_type} request #{lv.id} submitted for approval.", "route": "/leaves"}
+
+    if action_type == "SCHEDULE_MEETING":
+        title = str(data.get("title") or "Team Sync").strip()
+        try:
+            start_dt = datetime.fromisoformat(str(data.get("start_time")).replace("Z", "+00:00"))
+        except Exception:
+            start_dt = (datetime.now(timezone.utc) + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
+        dur = int(data.get("duration_minutes") or 30)
+        ev = CalendarEvent(
+            org_id=current_user.org_id,
+            created_by=current_user.id,
+            title=title[:240],
+            description="Scheduled via SmartCorp AI Assistant",
+            category="meeting",
+            start_time=start_dt,
+            end_time=start_dt + timedelta(minutes=dur),
+            all_day=False,
+            location=str(data.get("location") or "Google Meet"),
+            attendees=json.dumps([current_user.name]),
+        )
+        db.add(ev)
+        db.commit()
+        db.refresh(ev)
+        await record_audit_and_broadcast(
+            db=db,
+            user=current_user,
+            action="ASSISTANT_MEETING_SCHEDULED",
+            resource_type="calendar_event",
+            resource_id=str(ev.id),
+            details=f"{current_user.name} confirmed AI proposal to schedule '{ev.title}'.",
+        )
+        return {"executed": True, "action_type": action_type, "message": f"Meeting '{ev.title}' scheduled on Smart Calendar.", "route": "/calendar"}
+
+    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unsupported action_type: {action_type}")
 
 
 @router.delete("/api/assistant/history")

@@ -113,10 +113,49 @@ def can_access_document(role: str, access_level: str) -> bool:
         return True
     if role == "Admin":
         return True
-    if lvl == "management":
+    if lvl in ("management", "managers"):
         return role in ("Admin", "Manager")
-    if lvl == "hr_only":
+    if lvl in ("hr_only", "hr_admin"):
         return role in ("Admin", "HR")
     if lvl == "admin_only":
         return role == "Admin"
     return False
+
+
+# Structured capability catalog for Settings RBAC Matrix (Rippling-style)
+RBAC_CAPABILITY_CATALOG = [
+    {"key": "dashboard.org_metrics", "label": "Dashboard & Organization Metrics", "category": "Workspace"},
+    {"key": "projects.manage", "label": "Create & Manage Projects", "category": "Workspace"},
+    {"key": "tasks.manage_all", "label": "Manage & Assign All Team Tasks", "category": "Workspace"},
+    {"key": "meetings.intelligence", "label": "Meeting Intelligence & Task Publish", "category": "Intelligence"},
+    {"key": "documents.upload", "label": "Company Brain Document Upload & ACLs", "category": "Intelligence"},
+    {"key": "documents.access_management", "label": "Access Manager-Scoped Documents", "category": "Intelligence"},
+    {"key": "documents.access_hr", "label": "Access HR & Admin Restricted Documents", "category": "Intelligence"},
+    {"key": "leaves.approve", "label": "Approve / Reject Leave Requests", "category": "People & Ops"},
+    {"key": "payroll.manage_all", "label": "Batch Payroll Run, CTC & Tax Admin", "category": "People & Ops"},
+    {"key": "audit.view", "label": "Inspect Tenant Audit Trail", "category": "Administration"},
+    {"key": "users.manage", "label": "User Provisioning & Role Governance", "category": "Administration"},
+]
+
+
+def get_org_rbac_matrix(db, org_id: int) -> Dict[str, Dict[str, bool]]:
+    """Return effective role -> {capability_key: bool} matrix merged with PostgreSQL overrides."""
+    from backend.models import RolePermissionOverride
+
+    matrix: Dict[str, Dict[str, bool]] = {}
+    for role_name in ("Admin", "Manager", "HR", "Employee"):
+        base_set = ROLE_PERMISSIONS.get(role_name, set())
+        matrix[role_name] = {cap["key"]: (cap["key"] in base_set) for cap in RBAC_CAPABILITY_CATALOG}
+
+    overrides = (
+        db.query(RolePermissionOverride)
+        .filter(RolePermissionOverride.org_id == org_id)
+        .all()
+    )
+    for ov in overrides:
+        if ov.role in matrix and ov.permission_key in matrix[ov.role]:
+            if ov.role == "Admin" and ov.permission_key == "users.manage":
+                continue  # Safety guard: Admin cannot lock out user/RBAC management
+            matrix[ov.role][ov.permission_key] = bool(ov.enabled)
+
+    return matrix

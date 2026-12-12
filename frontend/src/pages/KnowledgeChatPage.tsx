@@ -346,6 +346,8 @@ export const KnowledgeChatPage: React.FC = () => {
           filename={rawFilename}
           pageNumber={rawPage}
           excerpt={matching?.excerpt}
+          accessLevel={matching?.access_level}
+          onInspectDocument={handleOpenByFilename}
         />
       );
 
@@ -955,9 +957,8 @@ export const KnowledgeChatPage: React.FC = () => {
                 className="w-full bg-canvas border border-border focus:border-teal-600 rounded-lg px-3 py-2 text-xs text-text-primary outline-none"
               >
                 <option value="all">All Employees</option>
-                <option value="management">Management Only</option>
-                <option value="hr_only">HR & Admin Only</option>
-                <option value="admin_only">Admin Only</option>
+                <option value="managers">Managers & Admin</option>
+                <option value="hr_admin">HR & Admin Only</option>
               </select>
             </div>
           </div>

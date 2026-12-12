@@ -29,7 +29,12 @@ if active_gemini_key:
         genai.configure(api_key=active_gemini_key)
 
 
-def _chunk_and_upsert(pages: List[tuple], filename: str, org_id: int) -> int:
+def _chunk_and_upsert(
+    pages: List[tuple],
+    filename: str,
+    org_id: int,
+    access_level: str = "all",
+) -> int:
     documents: List[str] = []
     metadatas: List[Dict[str, Any]] = []
     ids: List[str] = []
@@ -37,6 +42,7 @@ def _chunk_and_upsert(pages: List[tuple], filename: str, org_id: int) -> int:
     chunk_size = 500
     overlap = 50
     step = chunk_size - overlap
+    clean_acl = (access_level or "all").lower()
 
     for page_idx, raw_text in pages:
         clean_text = (raw_text or "").strip()
@@ -55,6 +61,7 @@ def _chunk_and_upsert(pages: List[tuple], filename: str, org_id: int) -> int:
                     "org_id": int(org_id),
                     "filename": filename,
                     "page": int(page_idx),
+                    "access_level": clean_acl,
                 })
                 chunk_num += 1
             if end == len(clean_text):
@@ -66,15 +73,15 @@ def _chunk_and_upsert(pages: List[tuple], filename: str, org_id: int) -> int:
     return len(ids)
 
 
-def ingest_pdf(file_path: str, filename: str, org_id: int) -> int:
+def ingest_pdf(file_path: str, filename: str, org_id: int, access_level: str = "all") -> int:
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"PDF file not found: {file_path}")
     reader = pypdf.PdfReader(file_path)
     pages = [(idx, page.extract_text() or "") for idx, page in enumerate(reader.pages, start=1)]
-    return _chunk_and_upsert(pages, filename, org_id)
+    return _chunk_and_upsert(pages, filename, org_id, access_level=access_level)
 
 
-def ingest_text_file(file_path: str, filename: str, org_id: int) -> int:
+def ingest_text_file(file_path: str, filename: str, org_id: int, access_level: str = "all") -> int:
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"Text file not found: {file_path}")
     with open(file_path, "r", encoding="utf-8", errors="replace") as f:
@@ -85,7 +92,7 @@ def ingest_text_file(file_path: str, filename: str, org_id: int) -> int:
         (i + 1, text[i * page_len:(i + 1) * page_len])
         for i in range(max(1, (len(text) + page_len - 1) // page_len))
     ]
-    return _chunk_and_upsert(pages, filename, org_id)
+    return _chunk_and_upsert(pages, filename, org_id, access_level=access_level)
 
 
 def delete_document_chunks(filename: str, org_id: int) -> None:
@@ -117,10 +124,24 @@ def generate_grounded_answer_fallback(question: str, citations: List[Dict[str, A
     return "According to SmartCorp policy documentation:\n\n" + "\n\n".join(snippets)
 
 
+def _allowed_acl_levels_for_role(role: Optional[str]) -> Optional[List[str]]:
+    if not role:
+        return None
+    r = role.strip()
+    if r == "Admin":
+        return ["all", "managers", "management", "hr_admin", "hr_only", "admin_only"]
+    if r == "Manager":
+        return ["all", "managers", "management"]
+    if r == "HR":
+        return ["all", "hr_admin", "hr_only"]
+    return ["all"]
+
+
 def ask_knowledge_base(
     question: str,
     org_id: int,
     allowed_filenames: Optional[Set[str]] = None,
+    user_role: Optional[str] = None,
 ) -> Dict[str, Any]:
     clean_question = question.strip()
     if not clean_question:
@@ -130,16 +151,15 @@ def ask_knowledge_base(
         }
 
     # Build strict tenant + access-level filter before chunks reach Gemini
-    where_clause: Dict[str, Any] = {"org_id": int(org_id)}
+    where_filters: List[Dict[str, Any]] = [{"org_id": int(org_id)}]
     if allowed_filenames is not None:
         if len(allowed_filenames) == 0:
             return {"answer": "Insufficient evidence in uploaded documents.", "citations": []}
-        where_clause = {
-            "$and": [
-                {"org_id": int(org_id)},
-                {"filename": {"$in": list(allowed_filenames)}},
-            ]
-        }
+        where_filters.append({"filename": {"$in": list(allowed_filenames)}})
+    acl_levels = _allowed_acl_levels_for_role(user_role)
+    if acl_levels is not None and allowed_filenames is None:
+        where_filters.append({"access_level": {"$in": acl_levels}})
+    where_clause: Dict[str, Any] = where_filters[0] if len(where_filters) == 1 else {"$and": where_filters}
 
     try:
         results = collection.query(
@@ -169,7 +189,8 @@ def ask_knowledge_base(
         if allowed_filenames is not None and fn not in allowed_filenames:
             continue
         pg = meta.get("page", 1)
-        citations.append({"id": doc_id, "filename": fn, "page": pg, "excerpt": doc_text})
+        acl = meta.get("access_level", "all")
+        citations.append({"id": doc_id, "filename": fn, "page": pg, "excerpt": doc_text, "access_level": acl})
         context_chunks.append(f"--- Document: {fn} (Page {pg}) ---\n{doc_text}")
 
     if not citations:

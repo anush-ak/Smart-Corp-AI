@@ -291,8 +291,10 @@ export const ProjectsPage: React.FC = () => {
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-2 text-[11px] font-mono text-text-muted">
+                  <div className="flex items-center gap-2 text-[11px] font-mono text-text-muted tabular-nums">
                     <span>{p.completed_tasks}/{p.total_tasks} tasks</span>
+                    <span>• {p.allocated_hours ?? 0}h alloc</span>
+                    {(p.logged_hours ?? 0) > 0 && <span>• {p.logged_hours}h logged</span>}
                     {p.overdue_tasks > 0 && (
                       <span className="text-rose-600 inline-flex items-center gap-0.5 font-semibold">
                         <AlertTriangle size={11} /> {p.overdue_tasks}
@@ -327,6 +329,9 @@ export const ProjectsPage: React.FC = () => {
                   {selectedProject.health}
                 </Badge>
                 <Badge tone="neutral">{selectedProject.status}</Badge>
+                <span className="text-[11px] font-mono text-text-muted tabular-nums">
+                  {selectedProject.completed_tasks}/{selectedProject.total_tasks} tasks ({selectedProject.progress}%) • {selectedProject.allocated_hours ?? 0}h alloc / {selectedProject.logged_hours ?? 0}h logged
+                </span>
                 {selectedProject.deadline && (
                   <span className="text-[11px] font-mono text-text-muted inline-flex items-center gap-1">
                     <Calendar size={12} /> Due {new Date(selectedProject.deadline).toLocaleDateString()}

@@ -215,6 +215,7 @@ export interface Citation {
   filename: string;
   page: number;
   excerpt: string;
+  access_level?: string;
 }
 
 export interface KnowledgeResponse {
@@ -237,8 +238,17 @@ export interface ChatMessage {
     title: string;
     description: string;
     route: string;
+    policy_citation?: Citation | null;
+    proposed_payload?: Record<string, any>;
   } | null;
+  executed_result?: string | null;
   timestamp: string;
+}
+
+export interface SubtaskItem {
+  id: string;
+  title: string;
+  completed: boolean;
 }
 
 export interface TaskItem {
@@ -255,6 +265,9 @@ export interface TaskItem {
   status: 'Todo' | 'In Progress' | 'Pending Approval' | 'In Review' | 'Done' | string;
   priority: 'Low' | 'Medium' | 'High' | 'Urgent' | string;
   estimated_hours: number;
+  logged_hours?: number;
+  subtasks?: SubtaskItem[];
+  comments_count?: number;
   due_date?: string | null;
   created_at: string;
 }
@@ -304,6 +317,8 @@ export interface ProjectItem {
   owner_name: string;
   deadline?: string | null;
   budget_hours: number;
+  allocated_hours?: number;
+  logged_hours?: number;
   progress: number;
   health: 'On Track' | 'At Risk' | 'Critical' | string;
   total_tasks: number;
@@ -334,31 +349,180 @@ export interface DepartmentItem {
   completed_task_count: number;
 }
 
+export interface CompanyStatutoryInfo {
+  company_name: string;
+  company_address: string;
+  company_pan: string;
+  company_tan: string;
+  pf_code: string;
+  esic_code: string;
+}
+
+export interface AnnualCtcBreakup {
+  annual_ctc: number;
+  part_a_monthly: number;
+  part_a_annual: number;
+  basic_fixed_monthly: number;
+  basic_fixed_annual: number;
+  hra_fixed_monthly: number;
+  hra_fixed_annual: number;
+  lta_fixed_monthly: number;
+  lta_fixed_annual: number;
+  special_fixed_monthly: number;
+  special_fixed_annual: number;
+  part_b_monthly: number;
+  part_b_annual: number;
+  employer_pf_monthly: number;
+  employer_pf_annual: number;
+  gratuity_monthly: number;
+  gratuity_annual: number;
+  insurance_monthly: number;
+  insurance_annual: number;
+  employer_esi_annual: number;
+  part_c_monthly: number;
+  part_c_annual: number;
+  variable_pay_pct: number;
+  pf_capped: boolean;
+  is_metro: boolean;
+}
+
 export interface PayrollRecordItem {
   id: number;
   org_id: number;
   user_id: number;
+  employee_code: string;
   employee_name: string;
   employee_email?: string | null;
   employee_role?: string | null;
   department: string;
   designation: string;
+  pan_number?: string | null;
+  uan_number?: string | null;
+  esic_number?: string | null;
+  date_of_joining?: string | null;
+  work_location: string;
+  is_metro: boolean;
+  bank_name?: string | null;
+  bank_account_masked?: string | null;
+  ifsc_code?: string | null;
+  company_statutory: CompanyStatutoryInfo;
   pay_month: string;
+  total_days: number;
+  paid_days: number;
+  lop_days: number;
+  payment_mode: string;
   basic_salary: number;
   hra: number;
+  lta: number;
+  special_allowance: number;
   allowances: number;
   bonus: number;
   gross_salary: number;
   tax_deduction: number;
   pf_deduction: number;
+  pt_deduction: number;
+  esi_employee: number;
+  esi_employer: number;
+  esi_applicable: boolean;
+  lwf_deduction: number;
   other_deductions: number;
   total_deductions: number;
   net_salary: number;
+  net_pay_words: string;
+  basic_pct: number;
+  hra_pct: number;
+  pf_capped: boolean;
+  annual_ctc: number;
+  variable_pay_pct: number;
+  tax_regime?: 'new' | 'old' | string;
+  sec_80c?: number;
+  sec_80d?: number;
+  hra_exemption?: number;
+  tax_comparison?: {
+    annual_gross: number;
+    new_regime: {
+      standard_deduction: number;
+      taxable_income: number;
+      annual_tax: number;
+      monthly_tds: number;
+      effective_rate_pct: number;
+    };
+    old_regime: {
+      standard_deduction: number;
+      pt_deduction: number;
+      sec_80c_claimed: number;
+      sec_80d_claimed: number;
+      hra_exemption: number;
+      total_deductions: number;
+      taxable_income: number;
+      annual_tax: number;
+      monthly_tds: number;
+      effective_rate_pct: number;
+    };
+    recommended_regime: 'new' | 'old' | string;
+    annual_savings: number;
+  };
+  batch_id?: number | null;
+  ctc_breakup: AnnualCtcBreakup;
   currency: string;
   status: 'Draft' | 'Processed' | 'Paid' | string;
   is_demo: boolean;
   notes?: string | null;
   created_at?: string | null;
+}
+
+export interface PayrollBatchRunItem {
+  id: number;
+  org_id: number;
+  pay_month: string;
+  status: 'Draft' | 'Approved' | 'Disbursed' | string;
+  total_employees: number;
+  total_gross: number;
+  total_deductions: number;
+  total_net_pay: number;
+  approved_at?: string | null;
+  disbursed_at?: string | null;
+  created_at?: string | null;
+}
+
+export interface RbacCapability {
+  key: string;
+  label: string;
+  category: string;
+}
+
+export interface RbacMatrixResponse {
+  roles: Role[];
+  capabilities: RbacCapability[];
+  matrix: Record<string, Record<string, boolean>>;
+  can_edit: boolean;
+}
+
+export interface PayrollEmployeeProfile {
+  user_id: number;
+  name: string;
+  email: string;
+  role: Role;
+  department: string;
+  designation: string;
+  employee_code: string;
+  pan_number: string;
+  uan_number: string;
+  esic_number: string;
+  date_of_joining: string;
+  work_location: string;
+  is_metro: boolean;
+  bank_name: string;
+  bank_account_masked: string;
+  ifsc_code: string;
+  annual_ctc: number;
+  basic_pct: number;
+  lta_monthly: number;
+  variable_pay_pct: number;
+  pf_capped: boolean;
+  monthly_tds: number;
+  lwf_monthly: number;
+  company_statutory: CompanyStatutoryInfo;
 }
 
 export interface NotificationItem {

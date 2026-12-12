@@ -32,7 +32,7 @@ export const GlobalControlsBar: React.FC = () => {
   }, []);
 
   return (
-    <div className="sticky top-0 z-20 bg-[#FAF9F6]/90 dark:bg-[#09090B]/90 backdrop-blur border-b border-[#E6E4DD] dark:border-zinc-800 px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
+    <div className="no-print sticky top-0 z-20 bg-[#FAF9F6]/90 dark:bg-[#09090B]/90 backdrop-blur border-b border-[#E6E4DD] dark:border-zinc-800 px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
       {/* Quick Search Bar */}
       <div className="relative flex-1 min-w-[210px] max-w-md">
         <Search

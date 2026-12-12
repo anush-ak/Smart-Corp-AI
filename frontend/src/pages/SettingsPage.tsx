@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   Settings,
   User as UserIcon,
@@ -17,6 +17,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useLayout } from '../components/ui/LayoutContext';
 import { API_BASE_URL } from '../config';
 import { PageHeader, Card, Badge, Button, Avatar, ErrorBanner } from '../components/ui/Primitives';
+import { RbacMatrixResponse, Role } from '../types';
 
 export const SettingsPage: React.FC = () => {
   const { user, token, logout, updateUserState } = useAuth();
@@ -38,6 +39,62 @@ export const SettingsPage: React.FC = () => {
   const [newPassword, setNewPassword] = useState('');
   const [isSavingPw, setIsSavingPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const [rbacData, setRbacData] = useState<RbacMatrixResponse | null>(null);
+  const [togglingKey, setTogglingKey] = useState<string | null>(null);
+
+  const fetchRbacMatrix = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/settings/rbac`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        setRbacData(await res.json());
+      }
+    } catch {
+      // ignore
+    }
+  }, [token]);
+
+  useEffect(() => {
+    fetchRbacMatrix();
+  }, [fetchRbacMatrix]);
+
+  const handleToggleRbac = async (role: Role, permissionKey: string, currentVal: boolean) => {
+    if (!token || user?.role !== 'Admin') return;
+    const toggleId = `${role}:${permissionKey}`;
+    setTogglingKey(toggleId);
+    setError(null);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/settings/rbac`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          role,
+          permission_key: permissionKey,
+          enabled: !currentVal,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || 'Failed to update RBAC policy.');
+      }
+      setRbacData(data);
+      pushToast({
+        tone: 'success',
+        title: 'RBAC Policy Updated',
+        message: `${role} • ${permissionKey} set to ${!currentVal ? 'Enabled' : 'Restricted'} (Audit Trail logged).`,
+      });
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setTogglingKey(null);
+    }
+  };
 
   if (!user) return null;
 
@@ -382,28 +439,116 @@ export const SettingsPage: React.FC = () => {
             </div>
           </Card>
 
-          {/* Role Capabilities */}
+          {/* Interactive RBAC Matrix (Rippling-Style Governance) */}
           <Card className="p-6 space-y-4">
-            <div className="flex items-center space-x-2 border-b border-border pb-3">
-              <Shield size={15} className="text-emerald-600" />
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-text-primary">
-                Role-Based Access Scope
-              </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+              <div className="flex items-center space-x-2">
+                <Shield size={15} className="text-emerald-600" />
+                <div>
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-text-primary">
+                    Role-Based Access Scope
+                  </h2>
+                  <p className="text-[11px] text-text-muted mt-0.5">
+                    {user.role === 'Admin'
+                      ? 'Interactive Rippling-style RBAC matrix — toggles persist in PostgreSQL and record to Audit Trail.'
+                      : 'Active capability scope for your role. Contact an Admin to modify organizational permissions.'}
+                  </p>
+                </div>
+              </div>
+              <Badge tone={user.role === 'Admin' ? 'teal' : 'neutral'}>
+                {user.role === 'Admin' ? 'Admin Editable' : `Scope: ${user.role}`}
+              </Badge>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-              {permissions.map((perm) => (
-                <div
-                  key={perm.capability}
-                  className="p-3 rounded-lg bg-canvas border border-border flex items-center justify-between gap-2"
-                >
-                  <span className="text-text-primary">{perm.capability}</span>
-                  <Badge tone={perm.allowed ? 'emerald' : 'neutral'}>
-                    {perm.allowed ? 'Enabled' : 'Restricted'}
-                  </Badge>
+            {rbacData ? (
+              user.role === 'Admin' ? (
+                <div className="overflow-x-auto rounded-xl border border-border">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-border bg-subtle/60 text-[10px] font-mono uppercase text-text-muted">
+                        <th className="py-2.5 px-3.5">Capability</th>
+                        {rbacData.roles.map((r) => (
+                          <th key={r} className="py-2.5 px-3 text-center">
+                            {r}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {rbacData.capabilities.map((cap) => (
+                        <tr key={cap.key} className="hover:bg-subtle/30">
+                          <td className="py-2.5 px-3.5">
+                            <div className="font-medium text-text-primary">{cap.label}</div>
+                            <div className="text-[10px] font-mono text-text-muted">
+                              {cap.category} • {cap.key}
+                            </div>
+                          </td>
+                          {rbacData.roles.map((r) => {
+                            const enabled = Boolean(rbacData.matrix[r]?.[cap.key]);
+                            const isLocked = r === 'Admin' && cap.key === 'users.manage';
+                            const busy = togglingKey === `${r}:${cap.key}`;
+                            return (
+                              <td key={`${r}-${cap.key}`} className="py-2.5 px-3 text-center">
+                                <button
+                                  type="button"
+                                  disabled={isLocked || busy}
+                                  onClick={() => handleToggleRbac(r, cap.key, enabled)}
+                                  title={
+                                    isLocked
+                                      ? 'Admin governance lock'
+                                      : `Toggle ${cap.label} for ${r}`
+                                  }
+                                  className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                                    enabled ? 'bg-teal-600' : 'bg-zinc-300 dark:bg-zinc-700'
+                                  }`}
+                                >
+                                  <span
+                                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                                      enabled ? 'translate-x-4' : 'translate-x-1'
+                                    }`}
+                                  />
+                                </button>
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-              ))}
-            </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                  {rbacData.capabilities.map((cap) => {
+                    const allowed = Boolean(rbacData.matrix[user.role]?.[cap.key]);
+                    return (
+                      <div
+                        key={cap.key}
+                        className="p-3 rounded-lg bg-canvas border border-border flex items-center justify-between gap-2"
+                      >
+                        <span className="text-text-primary">{cap.label}</span>
+                        <Badge tone={allowed ? 'emerald' : 'neutral'}>
+                          {allowed ? 'Enabled' : 'Restricted'}
+                        </Badge>
+                      </div>
+                    );
+                  })}
+                </div>
+              )
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                {permissions.map((perm) => (
+                  <div
+                    key={perm.capability}
+                    className="p-3 rounded-lg bg-canvas border border-border flex items-center justify-between gap-2"
+                  >
+                    <span className="text-text-primary">{perm.capability}</span>
+                    <Badge tone={perm.allowed ? 'emerald' : 'neutral'}>
+                      {perm.allowed ? 'Enabled' : 'Restricted'}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            )}
           </Card>
 
           <Card className="p-5 flex items-center justify-end">

@@ -126,6 +126,8 @@ class Task(Base):
     status = Column(String(50), default="Todo", nullable=False)  # Todo, In Progress, Pending Approval, In Review, Done
     priority = Column(String(50), default="Medium", nullable=False)  # Low, Medium, High, Urgent
     estimated_hours = Column(Float, default=0.0, nullable=False)
+    logged_hours = Column(Float, default=0.0, nullable=False)
+    subtasks_json = Column(Text, default="[]", nullable=True)
     due_date = Column(DateTime(timezone=True), nullable=True)
     completed_at = Column(DateTime(timezone=True), nullable=True)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=True)
@@ -274,22 +276,95 @@ class LeaveRequest(Base):
     reviewer = relationship("User", foreign_keys=[reviewed_by])
 
 
+class EmployeeCompensationProfile(Base):
+    __tablename__ = "employee_compensation_profiles"
+
+    id = Column(Integer, primary_key=True, index=True)
+    org_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    employee_code = Column(String(40), nullable=False, default="EMP-100")
+    pan_number = Column(String(20), nullable=True)
+    uan_number = Column(String(20), nullable=True)
+    esic_number = Column(String(30), nullable=False, default="N/A")
+    date_of_joining = Column(String(30), nullable=True)
+    work_location = Column(String(100), nullable=False, default="Bengaluru")
+    is_metro = Column(Boolean, nullable=False, default=True)
+    bank_name = Column(String(100), nullable=True)
+    bank_account_masked = Column(String(40), nullable=True)
+    ifsc_code = Column(String(20), nullable=True)
+    annual_ctc = Column(Float, nullable=False, default=1200000.0)
+    basic_pct = Column(Float, nullable=False, default=50.0)
+    lta_monthly = Column(Float, nullable=False, default=2500.0)
+    variable_pay_pct = Column(Float, nullable=False, default=0.0)
+    pf_capped = Column(Boolean, nullable=False, default=False)
+    monthly_tds = Column(Float, nullable=False, default=6500.0)
+    lwf_monthly = Column(Float, nullable=False, default=0.0)
+    tax_regime = Column(String(20), nullable=False, default="new")
+    sec_80c = Column(Float, nullable=False, default=0.0)
+    sec_80d = Column(Float, nullable=False, default=0.0)
+    hra_exemption = Column(Float, nullable=False, default=0.0)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    employee = relationship("User", foreign_keys=[user_id])
+
+
+class PayrollBatchRun(Base):
+    __tablename__ = "payroll_batch_runs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    org_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    pay_month = Column(String(20), nullable=False, index=True)
+    status = Column(String(30), nullable=False, default="Draft")  # Draft, Approved, Disbursed
+    total_employees = Column(Integer, nullable=False, default=0)
+    total_gross = Column(Float, nullable=False, default=0.0)
+    total_deductions = Column(Float, nullable=False, default=0.0)
+    total_net_pay = Column(Float, nullable=False, default=0.0)
+    approved_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    approved_at = Column(DateTime(timezone=True), nullable=True)
+    disbursed_at = Column(DateTime(timezone=True), nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
 class PayrollRecord(Base):
     __tablename__ = "payroll_records"
 
     id = Column(Integer, primary_key=True, index=True)
     org_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    batch_id = Column(Integer, nullable=True, index=True)
     pay_month = Column(String(20), nullable=False, index=True)  # YYYY-MM
     basic_salary = Column(Float, nullable=False, default=0.0)
     hra = Column(Float, nullable=False, default=0.0)
+    lta = Column(Float, nullable=False, default=0.0)
+    special_allowance = Column(Float, nullable=False, default=0.0)
     allowances = Column(Float, nullable=False, default=0.0)
     bonus = Column(Float, nullable=False, default=0.0)
     tax_deduction = Column(Float, nullable=False, default=0.0)
     pf_deduction = Column(Float, nullable=False, default=0.0)
+    pt_deduction = Column(Float, nullable=False, default=0.0)
+    esi_employee = Column(Float, nullable=False, default=0.0)
+    esi_employer = Column(Float, nullable=False, default=0.0)
+    lwf_deduction = Column(Float, nullable=False, default=0.0)
     other_deductions = Column(Float, nullable=False, default=0.0)
     net_salary = Column(Float, nullable=False, default=0.0)
-    currency = Column(String(10), nullable=False, default="USD")
+    employer_pf = Column(Float, nullable=False, default=0.0)
+    gratuity_monthly = Column(Float, nullable=False, default=0.0)
+    insurance_monthly = Column(Float, nullable=False, default=0.0)
+    variable_pay_monthly = Column(Float, nullable=False, default=0.0)
+    annual_ctc = Column(Float, nullable=False, default=0.0)
+    variable_pay_pct = Column(Float, nullable=False, default=0.0)
+    basic_pct = Column(Float, nullable=False, default=50.0)
+    is_metro = Column(Boolean, nullable=False, default=True)
+    pf_capped = Column(Boolean, nullable=False, default=False)
+    total_days = Column(Integer, nullable=False, default=30)
+    paid_days = Column(Integer, nullable=False, default=30)
+    lop_days = Column(Integer, nullable=False, default=0)
+    work_location = Column(String(100), nullable=False, default="Bengaluru")
+    payment_mode = Column(String(60), nullable=False, default="NEFT/IMPS")
+    tax_regime = Column(String(20), nullable=False, default="new")
+    currency = Column(String(10), nullable=False, default="INR")
     status = Column(String(30), nullable=False, default="Processed")  # Draft, Processed, Paid
     is_demo = Column(Boolean, nullable=False, default=True)
     notes = Column(Text, nullable=True)
@@ -368,3 +443,15 @@ class AssistantMessage(Base):
     citations_json = Column(Text, nullable=True)
     tool_used = Column(String(100), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class RolePermissionOverride(Base):
+    __tablename__ = "role_permission_overrides"
+
+    id = Column(Integer, primary_key=True, index=True)
+    org_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    role = Column(String(50), nullable=False, index=True)
+    permission_key = Column(String(100), nullable=False, index=True)
+    enabled = Column(Boolean, nullable=False, default=True)
+    updated_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)

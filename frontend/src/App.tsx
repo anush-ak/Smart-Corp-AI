@@ -59,12 +59,12 @@ const ProtectedLayout: React.FC = () => {
   return (
     <LayoutProvider>
       <WorkspaceControlsProvider>
-        <div className="flex h-screen w-screen overflow-hidden bg-[#FAF9F6] dark:bg-[#09090B] text-text-primary">
+        <div className="print-container flex h-screen w-screen overflow-hidden bg-[#FAF9F6] dark:bg-[#09090B] text-text-primary">
           <Sidebar />
-          <div className="flex-1 flex flex-col overflow-hidden min-w-0 bg-[#FAF9F6] dark:bg-[#09090B]">
+          <div className="print-container flex-1 flex flex-col overflow-hidden min-w-0 bg-[#FAF9F6] dark:bg-[#09090B]">
             <TopNav />
             <GlobalControlsBar />
-            <div className="flex-1 flex flex-col overflow-hidden min-w-0">
+            <div className="print-container flex-1 flex flex-col overflow-hidden min-w-0">
               <Suspense fallback={<RouteFallback />}>
                 <Outlet />
               </Suspense>
