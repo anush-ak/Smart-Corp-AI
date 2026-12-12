@@ -32,10 +32,6 @@ const DEMO_ACCOUNTS: DemoAccount[] = [
   { org: 'Acme Corp', name: 'Sidharth', role: 'HR', email: 'sidharth@acmecorp.com', password: 'password123', department: 'People Ops' },
   { org: 'Acme Corp', name: 'Nicholas', role: 'Manager', email: 'nicholas@acmecorp.com', password: 'password123', department: 'Product' },
   { org: 'Acme Corp', name: 'Hitesh', role: 'Employee', email: 'hitesh@acmecorp.com', password: 'password123', department: 'Engineering' },
-  { org: 'Globex Labs', name: 'Marcus Vance', role: 'Admin', email: 'admin@globex.com', password: 'password123', department: 'Executive' },
-  { org: 'Globex Labs', name: 'Jessica Lee', role: 'Manager', email: 'manager@globex.com', password: 'password123', department: 'R&D' },
-  { org: 'Globex Labs', name: 'Sonia Patel', role: 'HR', email: 'hr@globex.com', password: 'password123', department: 'Operations' },
-  { org: 'Globex Labs', name: 'Liam Johnson', role: 'Employee', email: 'employee@globex.com', password: 'password123', department: 'Platform' },
 ];
 
 const ROLE_BADGES: Record<Role, string> = {
@@ -55,7 +51,6 @@ export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState('anush@acmecorp.com');
   const [password, setPassword] = useState('password123');
   const [showPassword, setShowPassword] = useState(false);
-  const [selectedOrg, setSelectedOrg] = useState<'Acme Corp' | 'Globex Labs'>('Acme Corp');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
@@ -119,8 +114,6 @@ export const LoginPage: React.FC = () => {
     await executeLogin(account.email, account.password);
   };
 
-  const filteredDemoAccounts = DEMO_ACCOUNTS.filter((acc) => acc.org === selectedOrg);
-
   return (
     <div className="min-h-screen w-full bg-canvas text-text-primary flex flex-col lg:flex-row relative transition-colors">
       {/* Theme Switcher (Top-right) */}
@@ -146,7 +139,7 @@ export const LoginPage: React.FC = () => {
       </div>
 
       {/* Left Enterprise Brand Panel (Deep Navy/Charcoal) */}
-      <div className="hidden lg:flex lg:w-[44%] bg-sidebar text-slate-100 p-10 flex-col justify-between border-r border-sidebar-border">
+      <div className="hidden lg:flex lg:w-[44%] bg-sidebar text-slate-100 p-10 flex-col border-r border-sidebar-border">
         <div className="flex items-center space-x-3">
           <div className="w-9 h-9 rounded-lg bg-teal-600 text-white flex items-center justify-center font-semibold text-sm">
             SC
@@ -157,7 +150,7 @@ export const LoginPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="space-y-6 max-w-md">
+        <div className="space-y-6 max-w-md my-auto">
           <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-teal-500/10 border border-teal-500/25 text-teal-300 text-xs font-medium">
             <ShieldCheck size={14} />
             <span>Multi-Tenant RBAC & Grounded AI</span>
@@ -181,11 +174,6 @@ export const LoginPage: React.FC = () => {
             </div>
           </div>
         </div>
-
-        <div className="flex items-center justify-between text-[11px] font-mono text-slate-500 border-t border-sidebar-border pt-4">
-          <span>HS256 JWT + Scoped WebSockets</span>
-          <span>Smart Corp AI v2.0</span>
-        </div>
       </div>
 
       {/* Right Sign-In Card */}
@@ -201,14 +189,11 @@ export const LoginPage: React.FC = () => {
           </div>
 
           <div className="bg-surface border border-border rounded-xl p-6 sm:p-7 space-y-5 shadow-sm">
-            <div className="flex items-center justify-between pb-3 border-b border-border">
+            <div className="pb-3 border-b border-border">
               <div>
                 <h2 className="text-base font-semibold text-text-primary">Sign in to your workspace</h2>
                 <p className="text-xs text-text-muted mt-0.5">Enter your organization credentials below</p>
               </div>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-subtle text-text-muted border border-border uppercase">
-                TLS / JWT
-              </span>
             </div>
 
             {errorMessage && (
@@ -312,31 +297,13 @@ export const LoginPage: React.FC = () => {
 
             {/* Quick Demo Accounts Selector */}
             <div className="pt-4 border-t border-border space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-1.5 text-xs text-text-primary font-medium">
-                  <UserCheck size={14} className="text-teal-600" strokeWidth={1.75} />
-                  <span>Quick Demo Accounts</span>
-                </div>
-                <div className="inline-flex rounded-lg p-0.5 bg-canvas border border-border">
-                  {(['Acme Corp', 'Globex Labs'] as const).map((orgName) => (
-                    <button
-                      key={orgName}
-                      type="button"
-                      onClick={() => setSelectedOrg(orgName)}
-                      className={`text-[10px] font-medium px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
-                        selectedOrg === orgName
-                          ? 'bg-surface text-text-primary border border-border shadow-2xs'
-                          : 'text-text-muted hover:text-text-primary'
-                      }`}
-                    >
-                      {orgName}
-                    </button>
-                  ))}
-                </div>
+              <div className="flex items-center space-x-1.5 text-xs text-text-primary font-medium">
+                <UserCheck size={14} className="text-teal-600" strokeWidth={1.75} />
+                <span>Quick Demo Accounts</span>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                {filteredDemoAccounts.map((account) => (
+                {DEMO_ACCOUNTS.map((account) => (
                   <button
                     key={account.email}
                     type="button"

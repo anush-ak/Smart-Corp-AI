@@ -15,7 +15,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useLayout } from '../components/ui/LayoutContext';
-import { API_BASE_URL, WS_BASE_URL } from '../config';
+import { API_BASE_URL } from '../config';
 import { PageHeader, Card, Badge, Button, Avatar, ErrorBanner } from '../components/ui/Primitives';
 
 export const SettingsPage: React.FC = () => {
@@ -406,11 +406,7 @@ export const SettingsPage: React.FC = () => {
             </div>
           </Card>
 
-          <Card className="p-5 flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-1 text-[11px] font-mono text-text-muted">
-              <div>API Endpoint: {API_BASE_URL}</div>
-              <div>WebSocket Room: {WS_BASE_URL}/ws/{user.org_id}</div>
-            </div>
+          <Card className="p-5 flex items-center justify-end">
             <Button variant="danger" size="sm" onClick={logout}>
               Sign Out
             </Button>
