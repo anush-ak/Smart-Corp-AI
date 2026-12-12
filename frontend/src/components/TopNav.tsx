@@ -4,7 +4,6 @@ import {
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
-  Search,
   Bell,
   HelpCircle,
   Plus,
@@ -16,13 +15,6 @@ import {
   Sun,
   Moon,
   CheckCheck,
-  CheckSquare,
-  FolderKanban,
-  FileText,
-  Users,
-  FileAudio,
-  Loader2,
-  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -61,14 +53,6 @@ export const TopNav: React.FC = () => {
   const { toggleMobileSidebar, sidebarCollapsed, toggleSidebarCollapsed, openCreateModal } = useLayout();
   const location = useLocation();
   const navigate = useNavigate();
-
-  // Global search
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [isSearching, setIsSearching] = useState(false);
-  const [searchResults, setSearchResults] = useState<any | null>(null);
-  const searchRef = useRef<HTMLDivElement>(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Notifications
   const [notifOpen, setNotifOpen] = useState(false);
@@ -117,7 +101,6 @@ export const TopNav: React.FC = () => {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setSearchOpen(false);
         setNotifOpen(false);
         setProfileOpen(false);
       }
@@ -129,38 +112,12 @@ export const TopNav: React.FC = () => {
   // Outside click handlers
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
-      if (searchRef.current && !searchRef.current.contains(e.target as Node)) setSearchOpen(false);
       if (notifRef.current && !notifRef.current.contains(e.target as Node)) setNotifOpen(false);
       if (profileRef.current && !profileRef.current.contains(e.target as Node)) setProfileOpen(false);
     };
     document.addEventListener('mousedown', handleClick);
     return () => document.removeEventListener('mousedown', handleClick);
   }, []);
-
-  // Debounced global search
-  useEffect(() => {
-    const q = searchQuery.trim();
-    if (!q || !token) {
-      setSearchResults(null);
-      return;
-    }
-    const timer = setTimeout(async () => {
-      setIsSearching(true);
-      try {
-        const res = await fetch(`${API_BASE_URL}/api/search?q=${encodeURIComponent(q)}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (res.ok) {
-          setSearchResults(await res.json());
-        }
-      } catch {
-        // ignore
-      } finally {
-        setIsSearching(false);
-      }
-    }, 240);
-    return () => clearTimeout(timer);
-  }, [searchQuery, token]);
 
   const markRead = async (n: NotificationItem) => {
     if (!token) return;
@@ -193,14 +150,6 @@ export const TopNav: React.FC = () => {
   };
 
   if (!user) return null;
-
-  const totalSearchHits = searchResults
-    ? (searchResults.tasks?.length || 0) +
-      (searchResults.projects?.length || 0) +
-      (searchResults.documents?.length || 0) +
-      (searchResults.users?.length || 0) +
-      (searchResults.meetings?.length || 0)
-    : 0;
 
   return (
     <>
@@ -236,168 +185,8 @@ export const TopNav: React.FC = () => {
           </nav>
         </div>
 
-        {/* Center/Right: Global Search, Create New, Notifications, Help, Profile Dropdown */}
-        <div className="flex items-center space-x-2 sm:space-x-2.5 flex-1 justify-end max-w-2xl">
-          {/* Global Search */}
-          <div ref={searchRef} className="relative flex-1 max-w-xs hidden md:block">
-            <div className="relative flex items-center">
-              <Search size={14} className="absolute left-3 text-text-muted pointer-events-none" strokeWidth={1.75} />
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={searchQuery}
-                onFocus={() => setSearchOpen(true)}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setSearchOpen(true);
-                }}
-                placeholder="Search tasks, projects, docs... (Ctrl+K)"
-                className="w-full pl-8 pr-8 py-1.5 rounded-lg bg-canvas border border-border text-xs text-text-primary placeholder:text-text-muted/70 focus:outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-600/30 transition-colors"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setSearchResults(null);
-                  }}
-                  className="absolute right-2.5 text-text-muted hover:text-text-primary cursor-pointer"
-                  aria-label="Clear global search"
-                >
-                  <X size={12} />
-                </button>
-              )}
-            </div>
-
-            {searchOpen && searchQuery.trim().length > 0 && (
-              <div className="absolute left-0 right-0 top-full mt-1.5 rounded-xl bg-surface border border-border shadow-xl z-50 max-h-96 overflow-y-auto p-2 text-xs">
-                {isSearching ? (
-                  <div className="py-6 flex items-center justify-center space-x-2 text-text-muted font-mono">
-                    <Loader2 size={14} className="animate-spin text-teal-600" />
-                    <span>Searching workspace...</span>
-                  </div>
-                ) : totalSearchHits === 0 ? (
-                  <div className="py-6 text-center text-text-muted">
-                    No matching results for "{searchQuery}".
-                  </div>
-                ) : (
-                  <div className="space-y-2.5">
-                    {searchResults.tasks?.length > 0 && (
-                      <div>
-                        <div className="px-2 py-1 text-[10px] font-mono uppercase text-text-muted">Tasks</div>
-                        {searchResults.tasks.map((t: any) => (
-                          <button
-                            key={`st-${t.id}`}
-                            type="button"
-                            onClick={() => {
-                              setSearchOpen(false);
-                              navigate(t.link);
-                            }}
-                            className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-subtle flex items-center justify-between gap-2 cursor-pointer"
-                          >
-                            <span className="flex items-center gap-2 min-w-0">
-                              <CheckSquare size={13} className="text-teal-600 shrink-0" />
-                              <span className="truncate font-medium text-text-primary">{t.title}</span>
-                            </span>
-                            <Badge tone="neutral">{t.status}</Badge>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    {searchResults.projects?.length > 0 && (
-                      <div>
-                        <div className="px-2 py-1 text-[10px] font-mono uppercase text-text-muted">Projects</div>
-                        {searchResults.projects.map((p: any) => (
-                          <button
-                            key={`sp-${p.id}`}
-                            type="button"
-                            onClick={() => {
-                              setSearchOpen(false);
-                              navigate(p.link);
-                            }}
-                            className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-subtle flex items-center justify-between gap-2 cursor-pointer"
-                          >
-                            <span className="flex items-center gap-2 min-w-0">
-                              <FolderKanban size={13} className="text-sky-600 shrink-0" />
-                              <span className="truncate font-medium text-text-primary">{p.name}</span>
-                            </span>
-                            <Badge tone="neutral">{p.status}</Badge>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    {searchResults.documents?.length > 0 && (
-                      <div>
-                        <div className="px-2 py-1 text-[10px] font-mono uppercase text-text-muted">Company Brain</div>
-                        {searchResults.documents.map((d: any) => (
-                          <button
-                            key={`sd-${d.id}`}
-                            type="button"
-                            onClick={() => {
-                              setSearchOpen(false);
-                              navigate(d.link);
-                            }}
-                            className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-subtle flex items-center justify-between gap-2 cursor-pointer"
-                          >
-                            <span className="flex items-center gap-2 min-w-0">
-                              <FileText size={13} className="text-emerald-600 shrink-0" />
-                              <span className="truncate font-medium text-text-primary">{d.title}</span>
-                            </span>
-                            <Badge tone="neutral">{d.category}</Badge>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    {searchResults.users?.length > 0 && (
-                      <div>
-                        <div className="px-2 py-1 text-[10px] font-mono uppercase text-text-muted">Team</div>
-                        {searchResults.users.map((u: any) => (
-                          <button
-                            key={`su-${u.id}`}
-                            type="button"
-                            onClick={() => {
-                              setSearchOpen(false);
-                              navigate(u.link);
-                            }}
-                            className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-subtle flex items-center justify-between gap-2 cursor-pointer"
-                          >
-                            <span className="flex items-center gap-2 min-w-0">
-                              <Users size={13} className="text-amber-600 shrink-0" />
-                              <span className="truncate font-medium text-text-primary">{u.name}</span>
-                            </span>
-                            <Badge tone="neutral">{u.role}</Badge>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    {searchResults.meetings?.length > 0 && (
-                      <div>
-                        <div className="px-2 py-1 text-[10px] font-mono uppercase text-text-muted">Meetings</div>
-                        {searchResults.meetings.map((m: any) => (
-                          <button
-                            key={`sm-${m.id}`}
-                            type="button"
-                            onClick={() => {
-                              setSearchOpen(false);
-                              navigate(m.link);
-                            }}
-                            className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-subtle flex items-center justify-between gap-2 cursor-pointer"
-                          >
-                            <span className="flex items-center gap-2 min-w-0">
-                              <FileAudio size={13} className="text-teal-600 shrink-0" />
-                              <span className="truncate font-medium text-text-primary">{m.title}</span>
-                            </span>
-                            <span className="text-[10px] font-mono text-text-muted">{m.meeting_date}</span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-
+        {/* Right: Create New, Notifications, Help, Profile Dropdown */}
+        <div className="flex items-center space-x-2 sm:space-x-2.5 shrink-0">
           {/* Admin / Manager / HR Create New Action */}
           {canCreate && (
             <Button

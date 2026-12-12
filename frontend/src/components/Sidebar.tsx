@@ -216,7 +216,8 @@ export const Sidebar: React.FC = () => {
         </div>
 
         {/* Categorized Navigation */}
-        <nav className="flex-1 px-2.5 py-4 space-y-5 overflow-y-auto">
+        <nav className="flex-1 min-h-0 px-2.5 pt-4 overflow-y-auto">
+          <div className="space-y-5 pb-4">
           {NAV_SECTIONS.map((section) => {
             const visibleItems = section.items.filter((item) =>
               item.allowedRoles.includes(user.role)
@@ -275,6 +276,7 @@ export const Sidebar: React.FC = () => {
               </div>
             );
           })}
+          </div>
         </nav>
 
         {/* Clean Bottom User / Tenant Controls */}

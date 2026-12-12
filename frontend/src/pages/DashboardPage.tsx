@@ -40,7 +40,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useWebSocket } from '../hooks/useWebSocket';
 import { useLayout } from '../components/ui/LayoutContext';
-import { useWorkspaceControls, isWithinTimeframe } from '../context/WorkspaceControlsContext';
+import { useWorkspaceControls, isWithinTimeframe, TimeframeOption } from '../context/WorkspaceControlsContext';
 import { Card, Badge, Button, ErrorBanner, SkeletonBlock, Avatar } from '../components/ui/Primitives';
 import { DashboardSummary, TaskItem, TeamWorkloadMember } from '../types';
 import { API_BASE_URL } from '../config';
@@ -56,6 +56,13 @@ const HEALTH_TONE: Record<string, 'emerald' | 'amber' | 'rose'> = {
   'On Track': 'emerald',
   'At Risk': 'amber',
   Critical: 'rose',
+};
+
+const TREND_SUBTITLES: Record<TimeframeOption, string> = {
+  Today: "Today's cumulative backlog vs. validated completions",
+  '7D': '7-day cumulative backlog vs. validated completions',
+  '30D': '30-day cumulative backlog vs. validated completions',
+  Quarter: 'Quarter (90-day) cumulative backlog vs. validated completions',
 };
 
 export const DashboardPage: React.FC = () => {
@@ -265,6 +272,79 @@ export const DashboardPage: React.FC = () => {
   }, [summary, qLower]);
 
   const totalTasksCount = computedKpis.total;
+
+  const completionTrendData = useMemo(() => {
+    const scopedTasks =
+      user?.role === 'Employee'
+        ? tasksList.filter((t) => t.assignee_id === user.id)
+        : tasksList;
+    const filteredTasks = qLower
+      ? scopedTasks.filter(
+          (t) =>
+            t.title.toLowerCase().includes(qLower) ||
+            (t.assignee_name || '').toLowerCase().includes(qLower) ||
+            (t.project_name || '').toLowerCase().includes(qLower)
+        )
+      : scopedTasks;
+
+    if (filteredTasks.length === 0) {
+      const fallback = summary?.completion_trend || [];
+      if (timeframe === 'Today' && fallback.length > 0) {
+        return fallback.slice(-1);
+      }
+      return fallback;
+    }
+
+    const now = new Date();
+    const points: Array<{ label: string; cutoff: number }> = [];
+
+    if (timeframe === 'Today') {
+      const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+      const currentHour = now.getHours();
+      const hours = [0, 4, 8, 12, 16, 20];
+      for (const h of hours) {
+        if (h <= currentHour || points.length === 0) {
+          const pt = new Date(startOfDay);
+          pt.setHours(h, 0, 0, 0);
+          points.push({
+            label: `${String(h).padStart(2, '0')}:00`,
+            cutoff: pt.getTime(),
+          });
+        }
+      }
+      points.push({ label: 'Now', cutoff: now.getTime() });
+    } else {
+      const totalDays = timeframe === '7D' ? 7 : timeframe === '30D' ? 30 : 90;
+      const stepDays = timeframe === '7D' ? 1 : timeframe === '30D' ? 2 : 6;
+      for (let offset = totalDays - 1; offset >= 0; offset -= stepDays) {
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset, 23, 59, 59, 999);
+        points.push({
+          label: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+          cutoff: d.getTime(),
+        });
+      }
+      const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+      const todayLabel = todayEnd.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      if (points[points.length - 1]?.label !== todayLabel) {
+        points.push({ label: todayLabel, cutoff: todayEnd.getTime() });
+      }
+    }
+
+    return points.map(({ label, cutoff }) => {
+      let total = 0;
+      let completed = 0;
+      for (const task of filteredTasks) {
+        const createdMs = task.created_at ? new Date(task.created_at).getTime() : 0;
+        if (!Number.isNaN(createdMs) && createdMs <= cutoff) {
+          total += 1;
+          if (task.status === 'Done') {
+            completed += 1;
+          }
+        }
+      }
+      return { date: label, total, completed };
+    });
+  }, [tasksList, user, qLower, summary, timeframe]);
 
   // Register CSV Export for Global Controls Bar
   useEffect(() => {
@@ -627,7 +707,7 @@ export const DashboardPage: React.FC = () => {
                 Task Completion Trends
               </h3>
               <p className="text-[11px] text-text-muted mt-0.5">
-                7-day cumulative backlog vs. validated completions
+                {TREND_SUBTITLES[timeframe]}
               </p>
             </div>
             <Badge tone="teal">Live DB</Badge>
@@ -637,9 +717,9 @@ export const DashboardPage: React.FC = () => {
               <SkeletonBlock className="h-full w-full" />
             ) : (
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={summary?.completion_trend || []} margin={{ top: 10, right: 12, left: -16, bottom: 0 }}>
+                <AreaChart data={completionTrendData} margin={{ top: 10, right: 12, left: -16, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-                  <XAxis dataKey="date" stroke={axisStroke} tick={{ fill: axisTickColor, fontSize: 10 }} />
+                  <XAxis dataKey="date" stroke={axisStroke} tick={{ fill: axisTickColor, fontSize: 10 }} minTickGap={20} />
                   <YAxis stroke={axisStroke} tick={{ fill: axisTickColor, fontSize: 10, fontFamily: 'JetBrains Mono' }} />
                   <Tooltip
                     contentStyle={{
