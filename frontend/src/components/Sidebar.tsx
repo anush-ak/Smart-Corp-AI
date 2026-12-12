@@ -25,6 +25,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { usePermissions } from '../context/PermissionsContext';
 import { useLayout } from './ui/LayoutContext';
+import { SmartCorpLogo } from './SmartCorpLogo';
 
 interface NavItem {
   name: string;
@@ -186,18 +187,18 @@ export const Sidebar: React.FC = () => {
       >
         {/* Brand Header */}
         <div className="h-14 px-3.5 border-b border-white/10 flex items-center justify-between shrink-0">
-          <div className="flex items-center space-x-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-teal-600 text-white flex items-center justify-center font-semibold text-xs tracking-tight shrink-0">
-              SC
-            </div>
+          <div className={`flex items-center ${collapsed ? 'w-full justify-center' : 'space-x-2.5 min-w-0'}`}>
+            <SmartCorpLogo variant="icon" size={collapsed ? 28 : 30} />
             {!collapsed && (
               <div className="min-w-0">
                 <span className="font-semibold text-sm text-white tracking-tight truncate block">
-                  Smart Corp AI
+                  SmartCorp AI
                 </span>
                 <div className="flex items-center space-x-1 text-[11px] text-zinc-400 truncate">
                   <Building2 size={10} className="shrink-0 text-teal-400" strokeWidth={1.75} />
-                  <span className="truncate">{user.org_name}</span>
+                  <span className="truncate">
+                    {user.org_name === 'Acme Corp' ? 'Acme Corp · Bengaluru HQ' : user.org_name}
+                  </span>
                 </div>
               </div>
             )}

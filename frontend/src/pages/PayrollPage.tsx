@@ -21,6 +21,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useWorkspaceControls } from '../context/WorkspaceControlsContext';
 import { useLayout } from '../components/ui/LayoutContext';
+import { SmartCorpLogo } from '../components/SmartCorpLogo';
 import { API_BASE_URL } from '../config';
 import {
   PageHeader,
@@ -885,11 +886,11 @@ export const PayrollPage: React.FC = () => {
             <Card className="print-sheet bg-white dark:bg-[#111318] border border-[#E6E4DD] dark:border-zinc-800 rounded-xl overflow-hidden">
               <div className="p-5 sm:p-6 border-b border-[#E6E4DD] dark:border-zinc-800 flex flex-col md:flex-row md:items-start justify-between gap-4 bg-subtle/40 dark:bg-white/[0.02]">
                 <div className="space-y-1.5">
-                  <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-lg bg-[#111318] dark:bg-teal-600 text-white flex items-center justify-center font-semibold text-xs">
-                      AC
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="inline-flex items-center px-2 py-1 rounded-lg dark:bg-white/95 print:p-0 print:bg-transparent">
+                      <SmartCorpLogo variant="light" size={28} />
                     </div>
-                    <div>
+                    <div className="border-l border-[#E6E4DD] dark:border-zinc-700 pl-3">
                       <h2 className="text-base font-semibold tracking-tight text-text-primary">
                         {activePayslip.company_statutory.company_name}
                       </h2>
@@ -1138,14 +1139,19 @@ export const PayrollPage: React.FC = () => {
 
             <Card className="print-sheet bg-white dark:bg-[#111318] border border-[#E6E4DD] dark:border-zinc-800 rounded-xl overflow-hidden">
               <div className="p-5 sm:p-6 border-b border-[#E6E4DD] dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-semibold text-text-primary">
-                    Annual CTC Compensation Structure — {activePayslip.employee_name} ({activePayslip.employee_code})
-                  </h2>
-                  <p className="text-xs text-text-muted mt-0.5">
-                    {activePayslip.designation} • {activePayslip.department} • {activePayslip.work_location} (
-                    {activePayslip.is_metro ? '50% Metro HRA' : '40% Non-Metro HRA'})
-                  </p>
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="inline-flex items-center px-2 py-1 rounded-lg dark:bg-white/95 print:p-0 print:bg-transparent">
+                    <SmartCorpLogo variant="light" size={26} />
+                  </div>
+                  <div className="border-l border-[#E6E4DD] dark:border-zinc-700 pl-3">
+                    <h2 className="text-base font-semibold text-text-primary">
+                      Annual CTC Compensation Structure — {activePayslip.employee_name} ({activePayslip.employee_code})
+                    </h2>
+                    <p className="text-xs text-text-muted mt-0.5">
+                      {activePayslip.designation} • {activePayslip.department} • {activePayslip.work_location} (
+                      {activePayslip.is_metro ? '50% Metro HRA' : '40% Non-Metro HRA'})
+                    </p>
+                  </div>
                 </div>
                 <Badge tone="teal">
                   {activePayslip.pf_capped ? 'EPF Capped ₹1,800/mo' : 'EPF 12% Full Basic'}

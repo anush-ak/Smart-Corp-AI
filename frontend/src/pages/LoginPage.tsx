@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { SmartCorpLogo } from '../components/SmartCorpLogo';
 import { Role } from '../types';
 
 interface DemoAccount {
@@ -140,13 +141,10 @@ export const LoginPage: React.FC = () => {
 
       {/* Left Enterprise Brand Panel (Deep Navy/Charcoal) */}
       <div className="hidden lg:flex lg:w-[44%] bg-sidebar text-slate-100 p-10 flex-col border-r border-sidebar-border">
-        <div className="flex items-center space-x-3">
-          <div className="w-9 h-9 rounded-lg bg-teal-600 text-white flex items-center justify-center font-semibold text-sm">
-            SC
-          </div>
-          <div>
-            <div className="font-semibold text-base tracking-tight text-white">Smart Corp AI</div>
-            <div className="text-[11px] font-mono text-slate-400">Enterprise Operations Suite</div>
+        <div className="flex flex-col space-y-1">
+          <SmartCorpLogo variant="dark" size={36} />
+          <div className="text-[11px] font-mono text-slate-400 pl-[46px]">
+            Enterprise Operations Suite
           </div>
         </div>
 
@@ -181,10 +179,9 @@ export const LoginPage: React.FC = () => {
         <div className="w-full max-w-[440px] space-y-5">
           {/* Mobile Brand Header */}
           <div className="lg:hidden text-center space-y-2">
-            <div className="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-teal-600 text-white font-semibold text-sm">
-              SC
+            <div className="flex justify-center">
+              <SmartCorpLogo variant={theme === 'dark' ? 'dark' : 'light'} size={34} />
             </div>
-            <h1 className="text-xl font-semibold tracking-tight text-text-primary">Smart Corp AI</h1>
             <p className="text-xs text-text-muted">Enterprise Operations & Intelligence Platform</p>
           </div>
 
