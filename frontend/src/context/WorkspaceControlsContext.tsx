@@ -85,7 +85,7 @@ export function isWithinTimeframe(isoDate: string | null | undefined, tf: Timefr
 
 export const WorkspaceControlsProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [timeframe, setTimeframe] = useState<TimeframeOption>('7D');
+  const [timeframe, setTimeframe] = useState<TimeframeOption>('30D');
   const exportHandlerRef = useRef<ExportHandler | null>(null);
   const [canExport, setCanExport] = useState<boolean>(false);
 

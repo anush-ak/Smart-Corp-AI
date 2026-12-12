@@ -147,14 +147,10 @@ export const DashboardPage: React.FC = () => {
   const qLower = searchQuery.trim().toLowerCase();
 
   const timeframeTasks = useMemo(() => {
-    const scopedByRole =
-      user?.role === 'Employee'
-        ? tasksList.filter((t) => t.assignee_id === user.id)
-        : tasksList;
-    return scopedByRole.filter((t) => {
+    return tasksList.filter((t) => {
       const matchesTime =
-        timeframe === '30D' || timeframe === 'Quarter'
-          ? isWithinTimeframe(t.due_date || t.created_at, timeframe)
+        timeframe === '30D'
+          ? true
           : isWithinTimeframe(t.due_date || t.created_at, timeframe);
       if (!matchesTime) return false;
       if (qLower) {
@@ -166,17 +162,28 @@ export const DashboardPage: React.FC = () => {
       }
       return true;
     });
-  }, [tasksList, user, timeframe, qLower]);
+  }, [tasksList, timeframe, qLower]);
 
-  const useComputedTasks = tasksList.length > 0;
+  const useComputedTasks = tasksList.length > 0 && (timeframe !== '30D' || Boolean(qLower));
 
   const computedKpis = useMemo(() => {
     if (!useComputedTasks) {
+      if (summary) {
+        return {
+          total: typeof summary.total_tasks === 'number' ? summary.total_tasks : tasksList.length,
+          completed: summary.completed_tasks ?? 0,
+          overdue: summary.overdue_tasks ?? 0,
+          activeProjects: summary.active_projects ?? 0,
+        };
+      }
+      const now = new Date();
       return {
-        total: typeof summary?.total_tasks === 'number' ? summary.total_tasks : 0,
-        completed: summary?.completed_tasks ?? 0,
-        overdue: summary?.overdue_tasks ?? 0,
-        activeProjects: summary?.active_projects ?? 0,
+        total: tasksList.length,
+        completed: tasksList.filter((t) => t.status === 'Done').length,
+        overdue: tasksList.filter(
+          (t) => t.status !== 'Done' && t.due_date && new Date(t.due_date) < now
+        ).length,
+        activeProjects: 0,
       };
     }
     const now = new Date();
@@ -191,17 +198,21 @@ export const DashboardPage: React.FC = () => {
       overdue,
       activeProjects: summary?.active_projects ?? 0,
     };
-  }, [useComputedTasks, timeframeTasks, summary]);
+  }, [useComputedTasks, timeframeTasks, tasksList, summary]);
 
   const computedStatusBreakdown = useMemo(() => {
-    if (!useComputedTasks) return summary?.task_status_breakdown || [];
+    if (!useComputedTasks && summary?.task_status_breakdown?.length) {
+      return summary.task_status_breakdown;
+    }
+    const sourceTasks = useComputedTasks ? timeframeTasks : tasksList;
+    if (sourceTasks.length === 0) return summary?.task_status_breakdown || [];
     const counts: Record<string, number> = {
       Todo: 0,
       'In Progress': 0,
       'Pending Approval': 0,
       Done: 0,
     };
-    timeframeTasks.forEach((t) => {
+    sourceTasks.forEach((t) => {
       const st = t.status === 'In Review' ? 'Pending Approval' : t.status;
       counts[st] = (counts[st] || 0) + 1;
     });
@@ -209,7 +220,7 @@ export const DashboardPage: React.FC = () => {
       status: st,
       count: counts[st] || 0,
     }));
-  }, [useComputedTasks, timeframeTasks, summary]);
+  }, [useComputedTasks, timeframeTasks, tasksList, summary]);
 
   const teamWorkload = useMemo(() => {
     const base = summary?.team_workload || [];
@@ -274,18 +285,18 @@ export const DashboardPage: React.FC = () => {
   const totalTasksCount = computedKpis.total;
 
   const completionTrendData = useMemo(() => {
-    const scopedTasks =
-      user?.role === 'Employee'
-        ? tasksList.filter((t) => t.assignee_id === user.id)
-        : tasksList;
+    if (timeframe === '30D' && !qLower && summary?.completion_trend?.length) {
+      return summary.completion_trend;
+    }
+
     const filteredTasks = qLower
-      ? scopedTasks.filter(
+      ? tasksList.filter(
           (t) =>
             t.title.toLowerCase().includes(qLower) ||
             (t.assignee_name || '').toLowerCase().includes(qLower) ||
             (t.project_name || '').toLowerCase().includes(qLower)
         )
-      : scopedTasks;
+      : tasksList;
 
     if (filteredTasks.length === 0) {
       const fallback = summary?.completion_trend || [];
@@ -344,7 +355,7 @@ export const DashboardPage: React.FC = () => {
       }
       return { date: label, total, completed };
     });
-  }, [tasksList, user, qLower, summary, timeframe]);
+  }, [tasksList, qLower, summary, timeframe]);
 
   // Register CSV Export for Global Controls Bar
   useEffect(() => {
@@ -538,7 +549,7 @@ export const DashboardPage: React.FC = () => {
             </div>
           )}
           <div className="flex items-center justify-between text-[11px] text-text-muted pt-1">
-            <span>{user?.role === 'Employee' ? 'Assigned to you' : 'Organization backlog'}</span>
+            <span>Organization backlog</span>
             <span className="inline-flex items-center gap-0.5 text-teal-600 font-medium group-hover:underline">
               View all <ArrowUpRight size={12} />
             </span>
