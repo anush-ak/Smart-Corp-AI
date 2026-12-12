@@ -85,7 +85,7 @@ class Project(Base):
     org_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
     name = Column(String(255), nullable=False)
     description = Column(Text, nullable=True)
-    status = Column(String(50), default="In Progress", nullable=False)  # Planning, In Progress, On Hold, Completed
+    status = Column(String(50), default="In Progress", nullable=False, index=True)  # Planning, In Progress, On Hold, Completed
     department = Column(String(100), nullable=True)
     owner_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     deadline = Column(DateTime(timezone=True), nullable=True)
@@ -123,7 +123,7 @@ class Task(Base):
     created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     title = Column(String(255), nullable=False)
     description = Column(Text, nullable=True)
-    status = Column(String(50), default="Todo", nullable=False)  # Todo, In Progress, Pending Approval, In Review, Done
+    status = Column(String(50), default="Todo", nullable=False, index=True)  # Todo, In Progress, Pending Approval, In Review, Done
     priority = Column(String(50), default="Medium", nullable=False)  # Low, Medium, High, Urgent
     estimated_hours = Column(Float, default=0.0, nullable=False)
     logged_hours = Column(Float, default=0.0, nullable=False)
@@ -365,7 +365,7 @@ class PayrollRecord(Base):
     payment_mode = Column(String(60), nullable=False, default="NEFT/IMPS")
     tax_regime = Column(String(20), nullable=False, default="new")
     currency = Column(String(10), nullable=False, default="INR")
-    status = Column(String(30), nullable=False, default="Processed")  # Draft, Processed, Paid
+    status = Column(String(30), nullable=False, default="Processed", index=True)  # Draft, Processed, Paid
     is_demo = Column(Boolean, nullable=False, default=True)
     notes = Column(Text, nullable=True)
     created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)

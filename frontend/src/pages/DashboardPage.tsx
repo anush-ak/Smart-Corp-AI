@@ -45,6 +45,7 @@ import { useWorkspaceControls, isWithinTimeframe, TimeframeOption } from '../con
 import { Card, Badge, Button, ErrorBanner, SkeletonBlock, Avatar } from '../components/ui/Primitives';
 import { DashboardSummary, TaskItem, TeamWorkloadMember } from '../types';
 import { API_BASE_URL } from '../config';
+import { buildCacheScope, getCachedJson, setCachedJson } from '../utils/apiCache';
 
 const STATUS_COLORS: Record<string, string> = {
   Todo: '#64748B',
@@ -74,10 +75,17 @@ export const DashboardPage: React.FC = () => {
   const { searchQuery, timeframe, registerExport } = useWorkspaceControls();
   const navigate = useNavigate();
   const isDark = theme === 'dark';
+  const cacheScope = useMemo(() => buildCacheScope(user), [user]);
 
-  const [summary, setSummary] = useState<DashboardSummary | null>(null);
-  const [tasksList, setTasksList] = useState<TaskItem[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [summary, setSummary] = useState<DashboardSummary | null>(() =>
+    getCachedJson<DashboardSummary>('dashboard_summary', buildCacheScope(user))
+  );
+  const [tasksList, setTasksList] = useState<TaskItem[]>(
+    () => getCachedJson<TaskItem[]>('tasks_list', buildCacheScope(user)) || []
+  );
+  const [isLoading, setIsLoading] = useState<boolean>(
+    () => !getCachedJson<DashboardSummary>('dashboard_summary', buildCacheScope(user))
+  );
   const [error, setError] = useState<string | null>(null);
 
   const axisStroke = isDark ? '#334155' : '#CBD5E1';
@@ -91,7 +99,8 @@ export const DashboardPage: React.FC = () => {
 
   const fetchSummary = useCallback(async () => {
     if (!token) return;
-    setIsLoading(true);
+    const cachedSummary = getCachedJson<DashboardSummary>('dashboard_summary', cacheScope);
+    if (!cachedSummary) setIsLoading(true);
     setError(null);
 
     try {
@@ -99,17 +108,25 @@ export const DashboardPage: React.FC = () => {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       };
-      const [response, tasksResp] = await Promise.all([
+      const [summaryResult, tasksResult] = await Promise.allSettled([
         fetch(`${API_BASE_URL}/api/dashboard/summary`, { headers }),
         fetch(`${API_BASE_URL}/api/tasks`, { headers }),
       ]);
-      if (!response.ok) {
-        throw new Error(`Failed to fetch dashboard summary (${response.status})`);
+
+      if (summaryResult.status !== 'fulfilled' || !summaryResult.value.ok) {
+        const statusCode =
+          summaryResult.status === 'fulfilled' ? summaryResult.value.status : 'network error';
+        throw new Error(`Failed to fetch dashboard summary (${statusCode})`);
       }
-      const data: DashboardSummary = await response.json();
+
+      const data: DashboardSummary = await summaryResult.value.json();
       setSummary(data);
-      if (tasksResp.ok) {
-        setTasksList(await tasksResp.json());
+      setCachedJson('dashboard_summary', data, cacheScope);
+
+      if (tasksResult.status === 'fulfilled' && tasksResult.value.ok) {
+        const nextTasks: TaskItem[] = await tasksResult.value.json();
+        setTasksList(nextTasks);
+        setCachedJson('tasks_list', nextTasks, cacheScope);
       }
 
       if (data.team_workload && data.team_workload.length >= 2) {
@@ -119,11 +136,13 @@ export const DashboardPage: React.FC = () => {
         );
       }
     } catch (err: any) {
-      setError(err.message || 'Unable to load dashboard telemetry.');
+      if (!getCachedJson<DashboardSummary>('dashboard_summary', cacheScope)) {
+        setError(err.message || 'Unable to load dashboard telemetry.');
+      }
     } finally {
       setIsLoading(false);
     }
-  }, [token]);
+  }, [token, cacheScope]);
 
   useEffect(() => {
     fetchSummary();

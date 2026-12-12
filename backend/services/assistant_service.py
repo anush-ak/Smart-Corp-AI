@@ -3,7 +3,7 @@ import os
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
-import google.generativeai as genai
+from backend.services.gemini_client import get_genai
 from sqlalchemy.orm import Session
 
 from backend.config import GEMINI_API_KEY
@@ -343,8 +343,8 @@ def run_unified_assistant(db: Session, user: User, message: str) -> Dict[str, An
         tool_used = "company_brain+workspace"
 
     answer_text = None
-    active_key = os.getenv("GEMINI_API_KEY") or GEMINI_API_KEY
-    if active_key:
+    genai = get_genai()
+    if genai:
         rag_excerpt_block = (
             "\n".join(f"- [{c['filename']}, Page {c['page']}]: {c['excerpt']}" for c in rag_citations)
             if rag_has_evidence
@@ -373,10 +373,6 @@ User Message: {clean_msg}
 
 Assistant Response:"""
         try:
-            try:
-                genai.configure(api_key=active_key, transport="rest")
-            except Exception:
-                genai.configure(api_key=active_key)
             for m_name in ("gemini-2.5-flash", "gemini-2.0-flash"):
                 try:
                     model = genai.GenerativeModel(m_name)

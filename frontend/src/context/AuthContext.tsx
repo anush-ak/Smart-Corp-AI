@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { User, AuthResponse, AuthContextType } from '../types';
 import { API_BASE_URL } from '../config';
+import { clearApiCache } from '../utils/apiCache';
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -21,7 +22,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return localStorage.getItem('smartcorp_token');
   });
 
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  // Hydrate immediately when both token and user profile exist locally; verify silently in background
+  const [isLoading, setIsLoading] = useState<boolean>(() => {
+    const hasToken = !!localStorage.getItem('smartcorp_token');
+    const hasUser = !!localStorage.getItem('smartcorp_user');
+    return hasToken && !hasUser;
+  });
   const [error, setError] = useState<string | null>(null);
 
   const clearSession = useCallback(() => {
@@ -30,6 +36,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setError(null);
     localStorage.removeItem('smartcorp_token');
     localStorage.removeItem('smartcorp_user');
+    localStorage.removeItem('smartcorp_permissions_cache');
+    clearApiCache();
   }, []);
 
   const refreshUser = useCallback(async () => {

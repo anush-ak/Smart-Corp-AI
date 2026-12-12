@@ -19,7 +19,9 @@ from fastapi import (
 )
 from fastapi.responses import JSONResponse, FileResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import func
 
@@ -46,12 +48,10 @@ from backend.rag_service import (
     ingest_text_file,
     delete_document_chunks,
     ask_knowledge_base,
-    get_indexed_documents_count,
     search_knowledge_chunks,
     get_document_pages_from_store,
     summarize_document,
 )
-from backend.create_demo_docs import create_hr_leave_policy, create_remote_work_policy
 from backend.meeting_service import extract_tasks_from_notes, DraftTaskItem
 from backend.email_service import compose_ai_message
 from backend.seed import ensure_new_feature_defaults, DEFAULT_LEAVE_QUOTAS
@@ -101,6 +101,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 
 @app.exception_handler(Exception)
@@ -148,6 +149,7 @@ class LoginResponse(BaseModel):
     user: UserResponse
 
 
+@app.get("/health")
 @app.get("/api/health")
 def health_check():
     return {
@@ -662,82 +664,67 @@ def get_audit_events(
 
 
 def _background_bootstrap():
-    # 1. Ensure all database tables exist and run safe additive column migrations
-    try:
-        Base.metadata.create_all(bind=engine)
-        run_safe_migrations()
-        print("Base.metadata.create_all and safe migrations executed successfully.")
-    except Exception as ddl_err:
-        print(f"Base.metadata.create_all notice: {ddl_err}")
-
-    # 2. Automatically seed if database is empty
+    """Fast, idempotent startup bootstrap. Heavy AI/ChromaDB initialization is deferred until first use."""
+    already_seeded = False
+    has_feature_config = False
     try:
         db = SessionLocal()
         try:
-            user_count = db.query(User).count()
+            org_row = db.execute(
+                text("SELECT 1 FROM organizations WHERE name = 'Acme Corp' LIMIT 1")
+            ).first()
+            already_seeded = org_row is not None
+            if already_seeded:
+                fp_row = db.execute(text("SELECT 1 FROM feature_permissions LIMIT 1")).first()
+                has_feature_config = fp_row is not None
         finally:
             db.close()
+    except Exception:
+        already_seeded = False
 
-        if user_count == 0:
-            print("Database empty: running seed_database()...")
-            from backend.seed import seed_database
-            seed_database()
-        else:
-            print(f"Database verified ({user_count} users present).")
-
-        ensure_new_feature_defaults()
-    except Exception as seed_err:
-        print(f"Startup database seeding check error: {seed_err}")
-
-    # 3. Print active users in database for Render logs
-    try:
-        db = SessionLocal()
+    if not already_seeded:
         try:
-            print("ACTIVE USERS IN DB:", [u.email for u in db.query(User).all()])
-        finally:
-            db.close()
-    except Exception as user_log_err:
-        print(f"Startup active users query error: {user_log_err}")
+            Base.metadata.create_all(bind=engine)
+            run_safe_migrations()
+            print("Base.metadata.create_all and safe migrations executed successfully.")
+        except Exception as ddl_err:
+            print(f"Base.metadata.create_all notice: {ddl_err}")
 
-    # 4. Check if ChromaDB collection is empty for Org 1; if so, auto-ingest demo documents
-    try:
-        count = get_indexed_documents_count(org_id=1)
-        demo_dir = os.path.join(os.path.dirname(__file__), "demo_docs")
-        os.makedirs(demo_dir, exist_ok=True)
-
-        pdf_hr = os.path.join(demo_dir, "HR_Leave_Policy.pdf")
-        pdf_remote = os.path.join(demo_dir, "Remote_Work_Policy.pdf")
-
-        if not os.path.exists(pdf_hr):
-            create_hr_leave_policy(pdf_hr)
-        if not os.path.exists(pdf_remote):
-            create_remote_work_policy(pdf_remote)
-
-        if count == 0:
-            print("ChromaDB empty for Org 1: Auto-ingesting demo documents from backend/demo_docs/...")
-            c1 = ingest_pdf(pdf_hr, "HR_Leave_Policy.pdf", org_id=1)
-            c2 = ingest_pdf(pdf_remote, "Remote_Work_Policy.pdf", org_id=1)
-            print(f"Auto-ingested HR_Leave_Policy ({c1} chunks) and Remote_Work_Policy ({c2} chunks)")
-
-        # Ensure matching records exist in the PostgreSQL documents table for Org 1
-        for attempt in range(3):
+        try:
+            db = SessionLocal()
             try:
-                db = SessionLocal()
-                try:
-                    admin_user = db.query(User).filter(User.org_id == 1, User.role == "Admin").first()
-                    admin_id = admin_user.id if admin_user else None
+                user_count = db.query(User).count()
+            finally:
+                db.close()
 
-                    demo_files = [
-                        ("HR_Leave_Policy.pdf", "HR Leave & Time-Off Policy", "HR & People Ops", pdf_hr),
-                        ("Remote_Work_Policy.pdf", "Remote & Hybrid Work Policy", "Operations", pdf_remote),
-                    ]
+            if user_count == 0:
+                print("Database empty: running seed_database()...")
+                from backend.seed import seed_database
+                seed_database()
+            ensure_new_feature_defaults()
+        except Exception as seed_err:
+            print(f"Startup database seeding check error: {seed_err}")
 
-                    for fn, title, cat, path in demo_files:
-                        existing = db.query(Document).filter(Document.org_id == 1, Document.filename == fn).first()
-                        if not existing:
-                            chunk_count = 11 if "Leave" in fn else 10
-                            size = os.path.getsize(path) if os.path.exists(path) else 0
-                            doc_record = Document(
+        # Ensure metadata records exist in PostgreSQL documents table for Org 1 without initializing ChromaDB
+        try:
+            demo_dir = os.path.join(os.path.dirname(__file__), "demo_docs")
+            pdf_hr = os.path.join(demo_dir, "HR_Leave_Policy.pdf")
+            pdf_remote = os.path.join(demo_dir, "Remote_Work_Policy.pdf")
+            db = SessionLocal()
+            try:
+                admin_user = db.query(User).filter(User.org_id == 1, User.role == "Admin").first()
+                admin_id = admin_user.id if admin_user else None
+                demo_files = [
+                    ("HR_Leave_Policy.pdf", "HR Leave & Time-Off Policy", "HR & People Ops", pdf_hr),
+                    ("Remote_Work_Policy.pdf", "Remote & Hybrid Work Policy", "Operations", pdf_remote),
+                ]
+                for fn, title, cat, path in demo_files:
+                    existing = db.query(Document).filter(Document.org_id == 1, Document.filename == fn).first()
+                    if not existing:
+                        chunk_count = 11 if "Leave" in fn else 10
+                        size = os.path.getsize(path) if os.path.exists(path) else 0
+                        db.add(
+                            Document(
                                 org_id=1,
                                 uploaded_by=admin_id,
                                 title=title,
@@ -747,19 +734,17 @@ def _background_bootstrap():
                                 category=cat,
                                 chunk_count=chunk_count,
                             )
-                            db.add(doc_record)
-                    db.commit()
-                    break
-                finally:
-                    db.close()
-            except Exception as db_err:
-                if attempt == 2:
-                    print(f"Warning: PostgreSQL doc sync retry failed: {db_err}")
-                else:
-                    import time
-                    time.sleep(1)
-    except Exception as e:
-        print(f"Startup ChromaDB auto-ingestion error: {e}")
+                        )
+                db.commit()
+            finally:
+                db.close()
+        except Exception as doc_err:
+            print(f"Startup document metadata sync notice: {doc_err}")
+    else:
+        run_safe_migrations()
+        if not has_feature_config:
+            ensure_new_feature_defaults()
+        print("Fast startup: Acme Corp already seeded, skipped heavy seeders.")
 
 
 @app.on_event("startup")

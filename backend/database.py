@@ -46,7 +46,9 @@ engine_kwargs = {"pool_pre_ping": True}
 if resolved_url.startswith("sqlite"):
     engine_kwargs["connect_args"] = {"check_same_thread": False}
 else:
-    engine_kwargs["pool_recycle"] = 300
+    engine_kwargs["pool_recycle"] = 240
+    engine_kwargs["pool_size"] = 5
+    engine_kwargs["max_overflow"] = 10
 
 engine = create_engine(resolved_url, **engine_kwargs)
 
@@ -135,20 +137,53 @@ def run_safe_migrations():
         ],
     }
 
+    index_statements = [
+        'CREATE INDEX IF NOT EXISTS ix_projects_status ON projects (status)',
+        'CREATE INDEX IF NOT EXISTS ix_tasks_status ON tasks (status)',
+        'CREATE INDEX IF NOT EXISTS ix_tasks_org_status ON tasks (org_id, status)',
+        'CREATE INDEX IF NOT EXISTS ix_payroll_records_status ON payroll_records (status)',
+    ]
+
     try:
-        inspector = inspect(engine)
-        existing_tables = set(inspector.get_table_names())
-        with engine.begin() as conn:
-            for table, cols in column_migrations.items():
-                if table not in existing_tables:
-                    continue
-                existing_cols = {c["name"] for c in inspector.get_columns(table)}
-                for col_name, col_def in cols:
-                    if col_name not in existing_cols:
-                        if is_pg:
+        if is_pg:
+            # Single-query schema inspection avoids per-table reflection round-trips on Neon
+            with engine.begin() as conn:
+                rows = conn.execute(
+                    text(
+                        "SELECT table_name, column_name "
+                        "FROM information_schema.columns "
+                        "WHERE table_schema = 'public'"
+                    )
+                ).fetchall()
+                cols_by_table = {}
+                for tbl, col in rows:
+                    cols_by_table.setdefault(tbl, set()).add(col)
+
+                for table, cols in column_migrations.items():
+                    if table not in cols_by_table:
+                        continue
+                    existing_cols = cols_by_table[table]
+                    for col_name, col_def in cols:
+                        if col_name not in existing_cols:
                             conn.execute(text(f'ALTER TABLE "{table}" ADD COLUMN IF NOT EXISTS {col_name} {col_def}'))
-                        else:
+                            print(f"Safe migration: added column {table}.{col_name}")
+
+                for idx_sql in index_statements:
+                    conn.execute(text(idx_sql))
+        else:
+            inspector = inspect(engine)
+            existing_tables = set(inspector.get_table_names())
+            with engine.begin() as conn:
+                for table, cols in column_migrations.items():
+                    if table not in existing_tables:
+                        continue
+                    existing_cols = {c["name"] for c in inspector.get_columns(table)}
+                    for col_name, col_def in cols:
+                        if col_name not in existing_cols:
                             conn.execute(text(f'ALTER TABLE "{table}" ADD COLUMN {col_name} {col_def}'))
-                        print(f"Safe migration: added column {table}.{col_name}")
+                            print(f"Safe migration: added column {table}.{col_name}")
+
+                for idx_sql in index_statements:
+                    conn.execute(text(idx_sql))
     except Exception as mig_err:
         print(f"Safe migration notice: {mig_err}")

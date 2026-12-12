@@ -8,9 +8,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 from collections import Counter
 from typing import Any, Dict, List, Optional, Tuple
-import google.generativeai as genai
-
-from backend.config import GEMINI_API_KEY
+from backend.services.gemini_client import get_genai
 
 MAX_ROWS = 10000
 MAX_COLS = 60
@@ -430,8 +428,8 @@ def answer_dataset_question(question: str, analysis: Dict[str, Any]) -> Dict[str
         "sample_rows": (analysis.get("preview_rows") or [])[:8],
     }
 
-    active_key = os.getenv("GEMINI_API_KEY") or GEMINI_API_KEY
-    if active_key:
+    genai = get_genai()
+    if genai:
         prompt = (
             "You are SmartCorp Data Analyst AI. Answer the user's question strictly using ONLY the pre-computed Python statistics and sample rows below.\n"
             "Rules:\n"
@@ -442,10 +440,6 @@ def answer_dataset_question(question: str, analysis: Dict[str, Any]) -> Dict[str
             f"User Question: {clean_q}\n\nAnswer:"
         )
         try:
-            try:
-                genai.configure(api_key=active_key, transport="rest")
-            except Exception:
-                genai.configure(api_key=active_key)
             for m_name in ("gemini-2.5-flash", "gemini-2.0-flash"):
                 try:
                     model = genai.GenerativeModel(m_name)

@@ -1,9 +1,7 @@
 import os
 import json
 from typing import Optional, Dict, Any
-import google.generativeai as genai
-
-from backend.config import GEMINI_API_KEY
+from backend.services.gemini_client import get_genai
 
 
 VALID_MESSAGE_TYPES = {
@@ -175,14 +173,9 @@ Rules:
 }
 """
 
-    active_key = os.getenv("GEMINI_API_KEY") or GEMINI_API_KEY
-    if active_key:
+    genai = get_genai()
+    if genai:
         try:
-            try:
-                genai.configure(api_key=active_key, transport="rest")
-            except Exception:
-                genai.configure(api_key=active_key)
-
             temp = 0.65 if clean_action == "regenerate" else 0.35
             for model_name in ("gemini-2.5-flash", "gemini-2.0-flash"):
                 try:

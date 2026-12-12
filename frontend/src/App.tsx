@@ -10,33 +10,49 @@ import { Sidebar } from './components/Sidebar';
 import { TopNav } from './components/TopNav';
 import { GlobalControlsBar } from './components/GlobalControlsBar';
 import { AdminCreateModal } from './components/AdminCreateModal';
-import { ToastViewport } from './components/ui/Primitives';
+import { ToastViewport, SkeletonBlock } from './components/ui/Primitives';
 import { LoginPage } from './pages/LoginPage';
+import { routeLoaders } from './utils/routePrefetch';
 
-const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
-const MyWorkspacePage = lazy(() => import('./pages/MyWorkspacePage').then((m) => ({ default: m.MyWorkspacePage })));
-const ProjectsPage = lazy(() => import('./pages/ProjectsPage').then((m) => ({ default: m.ProjectsPage })));
-const TaskBoardPage = lazy(() => import('./pages/TaskBoardPage').then((m) => ({ default: m.TaskBoardPage })));
-const SmartCalendarPage = lazy(() => import('./pages/SmartCalendarPage').then((m) => ({ default: m.SmartCalendarPage })));
-const AssistantPage = lazy(() => import('./pages/AssistantPage').then((m) => ({ default: m.AssistantPage })));
-const KnowledgeChatPage = lazy(() => import('./pages/KnowledgeChatPage').then((m) => ({ default: m.KnowledgeChatPage })));
-const DataAnalystPage = lazy(() => import('./pages/DataAnalystPage').then((m) => ({ default: m.DataAnalystPage })));
-const MeetingConverterPage = lazy(() => import('./pages/MeetingConverterPage').then((m) => ({ default: m.MeetingConverterPage })));
-const ProjectIntelligencePage = lazy(() => import('./pages/ProjectIntelligencePage').then((m) => ({ default: m.ProjectIntelligencePage })));
-const EmailWriterPage = lazy(() => import('./pages/EmailWriterPage').then((m) => ({ default: m.EmailWriterPage })));
-const TeamManagementPage = lazy(() => import('./pages/TeamManagementPage').then((m) => ({ default: m.TeamManagementPage })));
-const DepartmentsPage = lazy(() => import('./pages/DepartmentsPage').then((m) => ({ default: m.DepartmentsPage })));
-const ApprovalsPage = lazy(() => import('./pages/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage })));
-const LeaveManagementPage = lazy(() => import('./pages/LeaveManagementPage').then((m) => ({ default: m.LeaveManagementPage })));
-const PayrollPage = lazy(() => import('./pages/PayrollPage').then((m) => ({ default: m.PayrollPage })));
-const AuditTrailPage = lazy(() => import('./pages/AuditTrailPage').then((m) => ({ default: m.AuditTrailPage })));
-const UserManagementPage = lazy(() => import('./pages/UserManagementPage').then((m) => ({ default: m.UserManagementPage })));
-const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const DashboardPage = lazy(routeLoaders['/overview']);
+const MyWorkspacePage = lazy(routeLoaders['/workspace']);
+const ProjectsPage = lazy(routeLoaders['/projects']);
+const TaskBoardPage = lazy(routeLoaders['/tasks']);
+const SmartCalendarPage = lazy(routeLoaders['/calendar']);
+const AssistantPage = lazy(routeLoaders['/assistant']);
+const KnowledgeChatPage = lazy(routeLoaders['/knowledge']);
+const DataAnalystPage = lazy(routeLoaders['/data-analyst']);
+const MeetingConverterPage = lazy(routeLoaders['/meetings']);
+const ProjectIntelligencePage = lazy(routeLoaders['/project-intelligence']);
+const EmailWriterPage = lazy(routeLoaders['/email-writer']);
+const TeamManagementPage = lazy(routeLoaders['/team']);
+const DepartmentsPage = lazy(routeLoaders['/departments']);
+const ApprovalsPage = lazy(routeLoaders['/approvals']);
+const LeaveManagementPage = lazy(routeLoaders['/leaves']);
+const PayrollPage = lazy(routeLoaders['/payroll']);
+const AuditTrailPage = lazy(routeLoaders['/audit']);
+const UserManagementPage = lazy(routeLoaders['/users']);
+const SettingsPage = lazy(routeLoaders['/settings']);
 
 const RouteFallback: React.FC = () => (
-  <div className="flex-1 flex flex-col items-center justify-center bg-[#FAF9F6] dark:bg-[#09090B] space-y-2.5">
-    <Loader2 size={20} className="animate-spin text-teal-600" strokeWidth={1.75} />
-    <span className="text-xs font-mono text-text-muted">Loading module...</span>
+  <div className="flex-1 p-6 space-y-5 bg-[#FAF9F6] dark:bg-[#09090B] overflow-hidden">
+    <div className="flex items-center justify-between">
+      <div className="space-y-2">
+        <SkeletonBlock className="h-6 w-48" />
+        <SkeletonBlock className="h-3.5 w-72" />
+      </div>
+      <SkeletonBlock className="h-8 w-28 rounded-lg" />
+    </div>
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <SkeletonBlock className="h-24 rounded-xl" />
+      <SkeletonBlock className="h-24 rounded-xl" />
+      <SkeletonBlock className="h-24 rounded-xl" />
+      <SkeletonBlock className="h-24 rounded-xl" />
+    </div>
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <SkeletonBlock className="h-64 rounded-xl" />
+      <SkeletonBlock className="h-64 rounded-xl" />
+    </div>
   </div>
 );
 

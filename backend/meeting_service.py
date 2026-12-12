@@ -4,15 +4,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, Field
-import google.generativeai as genai
-
-from backend.config import GEMINI_API_KEY
-
-if GEMINI_API_KEY:
-    try:
-        genai.configure(api_key=GEMINI_API_KEY, transport="rest")
-    except Exception:
-        genai.configure(api_key=GEMINI_API_KEY)
+from backend.services.gemini_client import get_genai
 
 
 class DraftTaskItem(BaseModel):
@@ -145,14 +137,9 @@ Meeting Notes:
 \"\"\"
 """
 
-    active_key = os.getenv("GEMINI_API_KEY") or GEMINI_API_KEY
-    if active_key:
+    genai = get_genai()
+    if genai:
         try:
-            try:
-                genai.configure(api_key=active_key, transport="rest")
-            except Exception:
-                genai.configure(api_key=active_key)
-
             model = genai.GenerativeModel("gemini-2.5-flash")
             response = model.generate_content(
                 prompt,
@@ -229,8 +216,8 @@ def analyze_meeting_intelligence(
     team_members_str = ", ".join(f'"{m}"' for m in team_members) if team_members else '"Unassigned"'
     today_str = datetime.now(timezone.utc).date().isoformat()
 
-    active_key = os.getenv("GEMINI_API_KEY") or GEMINI_API_KEY
-    if active_key:
+    genai = get_genai()
+    if genai:
         prompt = f"""You are SmartCorp Meeting Intelligence AI.
 Analyze the meeting transcript/notes below and produce structured executive meeting intelligence.
 
@@ -264,11 +251,6 @@ Meeting Transcript:
 \"\"\"
 """
         try:
-            try:
-                genai.configure(api_key=active_key, transport="rest")
-            except Exception:
-                genai.configure(api_key=active_key)
-
             for model_name in ("gemini-2.5-flash", "gemini-2.0-flash"):
                 try:
                     model = genai.GenerativeModel(model_name)
@@ -368,17 +350,12 @@ Meeting Transcript:
 
 def transcribe_audio_bytes(audio_bytes: bytes, mime_type: str, filename: str) -> str:
     """Transcribe uploaded meeting audio via Gemini multimodal API."""
-    active_key = os.getenv("GEMINI_API_KEY") or GEMINI_API_KEY
-    if not active_key:
+    genai = get_genai()
+    if not genai:
         raise RuntimeError(
             "Audio transcription requires GEMINI_API_KEY to be configured on the backend server."
         )
     try:
-        try:
-            genai.configure(api_key=active_key, transport="rest")
-        except Exception:
-            genai.configure(api_key=active_key)
-
         for model_name in ("gemini-2.5-flash", "gemini-2.0-flash"):
             try:
                 model = genai.GenerativeModel(model_name)

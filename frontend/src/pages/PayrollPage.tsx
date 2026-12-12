@@ -23,6 +23,7 @@ import { useWorkspaceControls } from '../context/WorkspaceControlsContext';
 import { useLayout } from '../components/ui/LayoutContext';
 import { SmartCorpLogo } from '../components/SmartCorpLogo';
 import { API_BASE_URL } from '../config';
+import { buildCacheScope, getCachedJson, setCachedJson } from '../utils/apiCache';
 import {
   PageHeader,
   Card,
@@ -163,17 +164,28 @@ export const PayrollPage: React.FC = () => {
   const { searchQuery: globalSearch, registerExport } = useWorkspaceControls();
   const { pushToast } = useLayout();
   const canManagePayroll = user?.role === 'Admin' || user?.role === 'HR';
+  const cacheScope = useMemo(() => buildCacheScope(user), [user]);
 
   const [activeTab, setActiveTab] = useState<'payslip' | 'ctc' | 'tax' | 'bank'>('payslip');
-  const [myPayslips, setMyPayslips] = useState<PayrollRecordItem[]>([]);
-  const [orgPayslips, setOrgPayslips] = useState<PayrollRecordItem[]>([]);
-  const [employees, setEmployees] = useState<PayrollEmployeeProfile[]>([]);
-  const [batches, setBatches] = useState<PayrollBatchRunItem[]>([]);
+  const [myPayslips, setMyPayslips] = useState<PayrollRecordItem[]>(
+    () => getCachedJson<PayrollRecordItem[]>('payroll_my', buildCacheScope(user)) || []
+  );
+  const [orgPayslips, setOrgPayslips] = useState<PayrollRecordItem[]>(
+    () => getCachedJson<PayrollRecordItem[]>('payroll_org', buildCacheScope(user)) || []
+  );
+  const [employees, setEmployees] = useState<PayrollEmployeeProfile[]>(
+    () => getCachedJson<PayrollEmployeeProfile[]>('payroll_employees', buildCacheScope(user)) || []
+  );
+  const [batches, setBatches] = useState<PayrollBatchRunItem[]>(
+    () => getCachedJson<PayrollBatchRunItem[]>('payroll_batches', buildCacheScope(user)) || []
+  );
 
   const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
   const [selectedMonth, setSelectedMonth] = useState<string>('');
 
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(
+    () => !getCachedJson<PayrollRecordItem[]>('payroll_my', buildCacheScope(user))
+  );
   const [isBatchBusy, setIsBatchBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -206,7 +218,9 @@ export const PayrollPage: React.FC = () => {
 
   const fetchData = useCallback(async () => {
     if (!token) return;
-    setIsLoading(true);
+    if (!getCachedJson<PayrollRecordItem[]>('payroll_my', cacheScope)) {
+      setIsLoading(true);
+    }
     setError(null);
     try {
       const headers = { Authorization: `Bearer ${token}` };
@@ -222,6 +236,7 @@ export const PayrollPage: React.FC = () => {
       }
       const mine: PayrollRecordItem[] = await resps[0].json();
       setMyPayslips(mine);
+      setCachedJson('payroll_my', mine, cacheScope);
 
       if (canManagePayroll && resps[1]?.ok && resps[2]?.ok) {
         const allRecs: PayrollRecordItem[] = await resps[1].json();
@@ -230,6 +245,9 @@ export const PayrollPage: React.FC = () => {
         setOrgPayslips(allRecs);
         setEmployees(empList);
         setBatches(batchList);
+        setCachedJson('payroll_org', allRecs, cacheScope);
+        setCachedJson('payroll_employees', empList, cacheScope);
+        setCachedJson('payroll_batches', batchList, cacheScope);
 
         setSelectedUserId((prev) => {
           if (prev !== null && empList.some((e) => e.user_id === prev)) return prev;
@@ -247,11 +265,13 @@ export const PayrollPage: React.FC = () => {
         setSelectedMonth((prev) => prev || mine[0]?.pay_month || '2026-12');
       }
     } catch (err: any) {
-      setError(err.message || 'Unable to load payroll records.');
+      if (!getCachedJson<PayrollRecordItem[]>('payroll_my', cacheScope)) {
+        setError(err.message || 'Unable to load payroll records.');
+      }
     } finally {
       setIsLoading(false);
     }
-  }, [token, canManagePayroll, user?.id]);
+  }, [token, canManagePayroll, user?.id, cacheScope]);
 
   useEffect(() => {
     fetchData();

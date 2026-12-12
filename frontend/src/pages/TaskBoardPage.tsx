@@ -26,13 +26,14 @@ import { useWebSocket } from '../hooks/useWebSocket';
 import { useLayout } from '../components/ui/LayoutContext';
 import { ProjectItem, SubtaskItem, TaskItem, TeamMember } from '../types';
 import { API_BASE_URL } from '../config';
+import { buildCacheScope, getCachedJson, setCachedJson } from '../utils/apiCache';
 import {
   PageHeader,
   Badge,
   Button,
   Avatar,
   EmptyState,
-  LoadingState,
+  SkeletonBlock,
 } from '../components/ui/Primitives';
 
 const COLUMNS = [
@@ -72,10 +73,20 @@ export const TaskBoardPage: React.FC = () => {
   } = useWorkspaceControls();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [tasks, setTasks] = useState<TaskItem[]>([]);
-  const [team, setTeam] = useState<TeamMember[]>([]);
-  const [projects, setProjects] = useState<ProjectItem[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const cacheScope = useMemo(() => buildCacheScope(user), [user]);
+
+  const [tasks, setTasks] = useState<TaskItem[]>(
+    () => getCachedJson<TaskItem[]>('tasks_list', buildCacheScope(user)) || []
+  );
+  const [team, setTeam] = useState<TeamMember[]>(
+    () => getCachedJson<TeamMember[]>('team_list', buildCacheScope(user)) || []
+  );
+  const [projects, setProjects] = useState<ProjectItem[]>(
+    () => getCachedJson<ProjectItem[]>('projects_list', buildCacheScope(user)) || []
+  );
+  const [isLoading, setIsLoading] = useState<boolean>(
+    () => !getCachedJson<TaskItem[]>('tasks_list', buildCacheScope(user))
+  );
   const [error, setError] = useState<string | null>(null);
 
   const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
@@ -127,25 +138,43 @@ export const TaskBoardPage: React.FC = () => {
 
   const fetchTasks = useCallback(async () => {
     if (!token) return;
-    setIsLoading(true);
+    if (!getCachedJson<TaskItem[]>('tasks_list', cacheScope)) {
+      setIsLoading(true);
+    }
     setError(null);
     try {
       const headers = { Authorization: `Bearer ${token}` };
-      const [tRes, teamRes, projRes] = await Promise.all([
+      const [tResult, teamResult, projResult] = await Promise.allSettled([
         fetch(`${API_BASE_URL}/api/tasks`, { headers }),
         fetch(`${API_BASE_URL}/api/team`, { headers }),
         fetch(`${API_BASE_URL}/api/projects`, { headers }),
       ]);
-      if (!tRes.ok) throw new Error(`Failed to load tasks (${tRes.status})`);
-      setTasks(await tRes.json());
-      if (teamRes.ok) setTeam(await teamRes.json());
-      if (projRes.ok) setProjects(await projRes.json());
+      if (tResult.status !== 'fulfilled' || !tResult.value.ok) {
+        const statusCode = tResult.status === 'fulfilled' ? tResult.value.status : 'network error';
+        throw new Error(`Failed to load tasks (${statusCode})`);
+      }
+      const nextTasks: TaskItem[] = await tResult.value.json();
+      setTasks(nextTasks);
+      setCachedJson('tasks_list', nextTasks, cacheScope);
+
+      if (teamResult.status === 'fulfilled' && teamResult.value.ok) {
+        const nextTeam: TeamMember[] = await teamResult.value.json();
+        setTeam(nextTeam);
+        setCachedJson('team_list', nextTeam, cacheScope);
+      }
+      if (projResult.status === 'fulfilled' && projResult.value.ok) {
+        const nextProjects: ProjectItem[] = await projResult.value.json();
+        setProjects(nextProjects);
+        setCachedJson('projects_list', nextProjects, cacheScope);
+      }
     } catch (err: any) {
-      setError(err.message || 'Unable to load task board');
+      if (!getCachedJson<TaskItem[]>('tasks_list', cacheScope)) {
+        setError(err.message || 'Unable to load task board');
+      }
     } finally {
       setIsLoading(false);
     }
-  }, [token]);
+  }, [token, cacheScope]);
 
   useEffect(() => {
     fetchTasks();
@@ -557,7 +586,21 @@ export const TaskBoardPage: React.FC = () => {
       {/* Main Content */}
       <div className="flex-1 p-4 sm:p-6 overflow-y-auto">
         {isLoading && tasks.length === 0 ? (
-          <LoadingState label="Loading tenant task board..." />
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+            {COLUMNS.map((col) => (
+              <div
+                key={col.id}
+                className="rounded-xl bg-white dark:bg-[#111318] border border-[#E6E4DD] dark:border-zinc-800 p-3.5 space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <SkeletonBlock className="h-4 w-24" />
+                  <SkeletonBlock className="h-4 w-8" />
+                </div>
+                <SkeletonBlock className="h-24 rounded-lg" />
+                <SkeletonBlock className="h-24 rounded-lg" />
+              </div>
+            ))}
+          </div>
         ) : viewMode === 'kanban' ? (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 min-h-full">
             {COLUMNS.map((col) => {

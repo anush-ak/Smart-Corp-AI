@@ -17,6 +17,7 @@ import { useWorkspaceControls, isWithinTimeframe } from '../context/WorkspaceCon
 import { useLayout } from '../components/ui/LayoutContext';
 import { useWebSocket } from '../hooks/useWebSocket';
 import { API_BASE_URL } from '../config';
+import { buildCacheScope, getCachedJson, setCachedJson } from '../utils/apiCache';
 import {
   PageHeader,
   Card,
@@ -43,8 +44,13 @@ export const ProjectsPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
 
-  const [projects, setProjects] = useState<ProjectItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const cacheScope = useMemo(() => buildCacheScope(user), [user]);
+  const [projects, setProjects] = useState<ProjectItem[]>(
+    () => getCachedJson<ProjectItem[]>('projects_list', buildCacheScope(user)) || []
+  );
+  const [isLoading, setIsLoading] = useState(
+    () => !getCachedJson<ProjectItem[]>('projects_list', buildCacheScope(user))
+  );
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>(() => searchParams.get('status') || 'All');
@@ -58,20 +64,26 @@ export const ProjectsPage: React.FC = () => {
 
   const fetchProjects = useCallback(async () => {
     if (!token) return;
-    setIsLoading(true);
+    if (!getCachedJson<ProjectItem[]>('projects_list', cacheScope)) {
+      setIsLoading(true);
+    }
     setError(null);
     try {
       const res = await fetch(`${API_BASE_URL}/api/projects`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) throw new Error(`Failed to fetch projects (${res.status})`);
-      setProjects(await res.json());
+      const nextProjects: ProjectItem[] = await res.json();
+      setProjects(nextProjects);
+      setCachedJson('projects_list', nextProjects, cacheScope);
     } catch (err: any) {
-      setError(err.message || 'Unable to load projects.');
+      if (!getCachedJson<ProjectItem[]>('projects_list', cacheScope)) {
+        setError(err.message || 'Unable to load projects.');
+      }
     } finally {
       setIsLoading(false);
     }
-  }, [token]);
+  }, [token, cacheScope]);
 
   useEffect(() => {
     fetchProjects();

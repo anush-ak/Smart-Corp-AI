@@ -1,32 +1,71 @@
 import os
+import threading
 from typing import List, Dict, Any, Optional, Set
-import pypdf
-import chromadb
-from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
-import google.generativeai as genai
 
-from backend.config import GEMINI_API_KEY
+from backend.services.gemini_client import get_genai
 
 WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHROMA_PATH = os.path.join(WORKSPACE_ROOT, "chroma_data")
-os.makedirs(CHROMA_PATH, exist_ok=True)
 
-onnx_cache_dir = os.path.join(CHROMA_PATH, "onnx_cache")
-if os.path.exists(onnx_cache_dir):
-    ONNXMiniLM_L6_V2.DOWNLOAD_PATH = onnx_cache_dir
+_chroma_lock = threading.Lock()
+_chroma_client: Optional[Any] = None
+_chroma_collection: Optional[Any] = None
+_demo_bootstrap_checked: bool = False
 
-chroma_client = chromadb.PersistentClient(path=CHROMA_PATH)
-collection = chroma_client.get_or_create_collection(
-    name="smartcorp_docs",
-    metadata={"hnsw:space": "cosine"},
-)
 
-active_gemini_key = os.getenv("GEMINI_API_KEY") or GEMINI_API_KEY
-if active_gemini_key:
+def _ensure_demo_docs_ingested(collection: Any) -> None:
+    """Lazily auto-ingest sample demo PDFs into ChromaDB on first vector request if empty."""
+    global _demo_bootstrap_checked
+    if _demo_bootstrap_checked:
+        return
+    _demo_bootstrap_checked = True
     try:
-        genai.configure(api_key=active_gemini_key, transport="rest")
-    except Exception:
-        genai.configure(api_key=active_gemini_key)
+        if collection.count() > 0:
+            return
+        from backend.create_demo_docs import create_hr_leave_policy, create_remote_work_policy
+
+        demo_dir = os.path.join(os.path.dirname(__file__), "demo_docs")
+        os.makedirs(demo_dir, exist_ok=True)
+        pdf_hr = os.path.join(demo_dir, "HR_Leave_Policy.pdf")
+        pdf_remote = os.path.join(demo_dir, "Remote_Work_Policy.pdf")
+        if not os.path.exists(pdf_hr):
+            create_hr_leave_policy(pdf_hr)
+        if not os.path.exists(pdf_remote):
+            create_remote_work_policy(pdf_remote)
+        c1 = ingest_pdf(pdf_hr, "HR_Leave_Policy.pdf", org_id=1)
+        c2 = ingest_pdf(pdf_remote, "Remote_Work_Policy.pdf", org_id=1)
+        print(f"Lazy-ingested HR_Leave_Policy ({c1} chunks) and Remote_Work_Policy ({c2} chunks)")
+    except Exception as e:
+        print(f"Lazy ChromaDB demo ingestion warning: {e}")
+
+
+def get_chroma_collection(ensure_demo: bool = True) -> Any:
+    """Lazily initialize ChromaDB client and collection on first RAG/Brain/Assistant request."""
+    global _chroma_client, _chroma_collection
+    if _chroma_collection is not None:
+        if ensure_demo and not _demo_bootstrap_checked:
+            with _chroma_lock:
+                _ensure_demo_docs_ingested(_chroma_collection)
+        return _chroma_collection
+
+    with _chroma_lock:
+        if _chroma_collection is None:
+            import chromadb
+            from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
+
+            os.makedirs(CHROMA_PATH, exist_ok=True)
+            onnx_cache_dir = os.path.join(CHROMA_PATH, "onnx_cache")
+            if os.path.exists(onnx_cache_dir):
+                ONNXMiniLM_L6_V2.DOWNLOAD_PATH = onnx_cache_dir
+
+            _chroma_client = chromadb.PersistentClient(path=CHROMA_PATH)
+            _chroma_collection = _chroma_client.get_or_create_collection(
+                name="smartcorp_docs",
+                metadata={"hnsw:space": "cosine"},
+            )
+        if ensure_demo and not _demo_bootstrap_checked:
+            _ensure_demo_docs_ingested(_chroma_collection)
+        return _chroma_collection
 
 
 def _chunk_and_upsert(
@@ -69,6 +108,7 @@ def _chunk_and_upsert(
             start += step
 
     if ids:
+        collection = get_chroma_collection(ensure_demo=False)
         collection.upsert(ids=ids, documents=documents, metadatas=metadatas)
     return len(ids)
 
@@ -76,6 +116,8 @@ def _chunk_and_upsert(
 def ingest_pdf(file_path: str, filename: str, org_id: int, access_level: str = "all") -> int:
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"PDF file not found: {file_path}")
+    import pypdf
+
     reader = pypdf.PdfReader(file_path)
     pages = [(idx, page.extract_text() or "") for idx, page in enumerate(reader.pages, start=1)]
     return _chunk_and_upsert(pages, filename, org_id, access_level=access_level)
@@ -97,6 +139,7 @@ def ingest_text_file(file_path: str, filename: str, org_id: int, access_level: s
 
 def delete_document_chunks(filename: str, org_id: int) -> None:
     try:
+        collection = get_chroma_collection(ensure_demo=False)
         collection.delete(where={"$and": [{"org_id": int(org_id)}, {"filename": filename}]})
     except Exception as e:
         print(f"ChromaDB delete chunks warning: {e}")
@@ -104,6 +147,7 @@ def delete_document_chunks(filename: str, org_id: int) -> None:
 
 def get_indexed_documents_count(org_id: int) -> int:
     try:
+        collection = get_chroma_collection(ensure_demo=False)
         results = collection.get(where={"org_id": int(org_id)})
         return len(results.get("ids", []))
     except Exception:
@@ -162,6 +206,7 @@ def ask_knowledge_base(
     where_clause: Dict[str, Any] = where_filters[0] if len(where_filters) == 1 else {"$and": where_filters}
 
     try:
+        collection = get_chroma_collection(ensure_demo=True)
         results = collection.query(
             query_texts=[clean_question],
             n_results=4,
@@ -213,14 +258,9 @@ def ask_knowledge_base(
     )
 
     answer_text = None
-    active_key = os.getenv("GEMINI_API_KEY") or GEMINI_API_KEY
-    if active_key:
+    genai = get_genai()
+    if genai:
         try:
-            try:
-                genai.configure(api_key=active_key, transport="rest")
-            except Exception:
-                genai.configure(api_key=active_key)
-
             for m_name in ("gemini-2.5-flash", "gemini-2.0-flash"):
                 try:
                     model = genai.GenerativeModel(m_name)
@@ -271,6 +311,7 @@ def search_knowledge_chunks(
         }
 
     try:
+        collection = get_chroma_collection(ensure_demo=True)
         results = collection.query(
             query_texts=[clean_q],
             n_results=n_results,
@@ -308,6 +349,8 @@ def get_document_pages_from_store(filename: str, org_id: int, file_path: Optiona
     if file_path and os.path.exists(file_path):
         try:
             if file_path.lower().endswith(".pdf"):
+                import pypdf
+
                 reader = pypdf.PdfReader(file_path)
                 pages = []
                 for page_idx, page in enumerate(reader.pages, start=1):
@@ -325,6 +368,7 @@ def get_document_pages_from_store(filename: str, org_id: int, file_path: Optiona
             print(f"Direct document read fallback to ChromaDB: {e}")
 
     try:
+        collection = get_chroma_collection(ensure_demo=True)
         results = collection.get(
             where={"$and": [{"org_id": int(org_id)}, {"filename": filename}]}
         )
@@ -359,14 +403,9 @@ def summarize_document(filename: str, title: str, org_id: int, file_path: Option
         f"Document Content:\n{combined}\n\nSummary:"
     )
 
-    active_key = os.getenv("GEMINI_API_KEY") or GEMINI_API_KEY
-    if active_key:
+    genai = get_genai()
+    if genai:
         try:
-            try:
-                genai.configure(api_key=active_key, transport="rest")
-            except Exception:
-                genai.configure(api_key=active_key)
-
             for model_name in ("gemini-2.5-flash", "gemini-2.0-flash"):
                 try:
                     model = genai.GenerativeModel(model_name)

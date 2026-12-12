@@ -17,6 +17,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { SmartCorpLogo } from '../components/SmartCorpLogo';
+import { startBackendWarmup, subscribeWarmup, WarmupStatus } from '../utils/apiWarmup';
 import { Role } from '../types';
 
 interface DemoAccount {
@@ -53,8 +54,32 @@ export const LoginPage: React.FC = () => {
   const [password, setPassword] = useState('password123');
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [slowLoginHint, setSlowLoginHint] = useState(false);
+  const [warmupStatus, setWarmupStatus] = useState<WarmupStatus>('idle');
+  const [showReadyPill, setShowReadyPill] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
+
+  useEffect(() => {
+    startBackendWarmup();
+    let wasSlow = false;
+    let hideTimer: number | undefined;
+
+    const unsub = subscribeWarmup((next) => {
+      setWarmupStatus(next);
+      if (next === 'slow') {
+        wasSlow = true;
+      } else if (next === 'ready' && wasSlow) {
+        setShowReadyPill(true);
+        hideTimer = window.setTimeout(() => setShowReadyPill(false), 3500);
+      }
+    });
+
+    return () => {
+      unsub();
+      if (hideTimer) window.clearTimeout(hideTimer);
+    };
+  }, []);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -84,7 +109,12 @@ export const LoginPage: React.FC = () => {
     if (!validateFields(em, pw)) return;
 
     setIsSubmitting(true);
+    setSlowLoginHint(false);
     setErrorMessage(null);
+
+    const slowTimer = window.setTimeout(() => {
+      setSlowLoginHint(true);
+    }, 3000);
 
     try {
       await login(em, pw);
@@ -98,6 +128,8 @@ export const LoginPage: React.FC = () => {
         setErrorMessage(err?.message || 'Unable to connect to the authentication server.');
       }
     } finally {
+      window.clearTimeout(slowTimer);
+      setSlowLoginHint(false);
       setIsSubmitting(false);
     }
   };
@@ -186,11 +218,23 @@ export const LoginPage: React.FC = () => {
           </div>
 
           <div className="bg-surface border border-border rounded-xl p-6 sm:p-7 space-y-5 shadow-sm">
-            <div className="pb-3 border-b border-border">
+            <div className="pb-3 border-b border-border flex items-start justify-between gap-2">
               <div>
                 <h2 className="text-base font-semibold text-text-primary">Sign in to your workspace</h2>
                 <p className="text-xs text-text-muted mt-0.5">Enter your organization credentials below</p>
               </div>
+              {warmupStatus === 'slow' && (
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 text-[10px] font-mono text-amber-700 dark:text-amber-300 shrink-0">
+                  <Loader2 size={10} className="animate-spin" />
+                  <span>Waking cloud workspace...</span>
+                </span>
+              )}
+              {showReadyPill && warmupStatus === 'ready' && (
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-[10px] font-mono text-emerald-700 dark:text-emerald-300 shrink-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                  <span>Workspace ready</span>
+                </span>
+              )}
             </div>
 
             {errorMessage && (
@@ -290,6 +334,12 @@ export const LoginPage: React.FC = () => {
                   </>
                 )}
               </button>
+
+              {isSubmitting && slowLoginHint && (
+                <p className="text-[11px] font-mono text-amber-700 dark:text-amber-300 text-center">
+                  Waking cloud server (~15s on first visit)...
+                </p>
+              )}
             </form>
 
             {/* Quick Demo Accounts Selector */}

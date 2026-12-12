@@ -26,6 +26,7 @@ import { useAuth } from '../context/AuthContext';
 import { usePermissions } from '../context/PermissionsContext';
 import { useLayout } from './ui/LayoutContext';
 import { SmartCorpLogo } from './SmartCorpLogo';
+import { prefetchRoute } from '../utils/routePrefetch';
 
 interface NavItem {
   name: string;
@@ -243,6 +244,8 @@ export const Sidebar: React.FC = () => {
                       to={item.path}
                       end={item.path === '/'}
                       onClick={closeMobileSidebar}
+                      onMouseEnter={() => prefetchRoute(item.path)}
+                      onFocus={() => prefetchRoute(item.path)}
                       title={collapsed ? item.name : undefined}
                       className={({ isActive }) =>
                         `group relative flex items-center ${
