@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import shutil
 import traceback
@@ -78,44 +79,66 @@ app.include_router(projects_router)
 app.include_router(payroll_router)
 app.include_router(intelligence_router)
 
-# CORS Middleware
+# Middleware (Starlette executes LIFO: last added is outermost)
+_ORIGIN_REGEX = r"(https?://(localhost|127\.0\.0\.1)(:\d+)?)|(https://.*\.vercel\.app)"
+_origin_pattern = re.compile(rf"^(?:{_ORIGIN_REGEX})$")
 _merged_origins = list(
     dict.fromkeys(
-        [
+        origin.strip().rstrip("/")
+        for origin in [
+            "https://smart-corp-ai.vercel.app",
             "http://localhost:5173",
             "http://127.0.0.1:5173",
             "http://localhost:3000",
             "http://127.0.0.1:3000",
             "http://localhost:8000",
             "http://127.0.0.1:8000",
-            "https://smart-corp-ai.vercel.app",
             *ALLOWED_ORIGINS,
         ]
+        if origin and origin.strip()
     )
 )
+
+
+def _cors_headers_for_request(request: Request) -> Dict[str, str]:
+    origin = (request.headers.get("origin") or "").strip().rstrip("/")
+    if not origin:
+        return {}
+    if origin in _merged_origins or _origin_pattern.match(origin):
+        return {
+            "Access-Control-Allow-Origin": origin,
+            "Access-Control-Allow-Credentials": "true",
+            "Vary": "Origin",
+        }
+    return {}
+
+
+app.add_middleware(GZipMiddleware, minimum_size=500)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_merged_origins,
-    allow_origin_regex=r"(https?://(localhost|127\.0\.0\.1)(:\d+)?)|(https://.*\.vercel\.app)",
+    allow_origin_regex=_ORIGIN_REGEX,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.add_middleware(GZipMiddleware, minimum_size=500)
 
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
+    cors_headers = _cors_headers_for_request(request)
     if isinstance(exc, HTTPException):
+        merged_headers = {**cors_headers, **(getattr(exc, "headers", None) or {})}
         return JSONResponse(
             status_code=exc.status_code,
             content={"detail": exc.detail},
-            headers=getattr(exc, "headers", None),
+            headers=merged_headers or None,
         )
     traceback.print_exc()
     return JSONResponse(
         status_code=500,
-        content={"detail": str(exc)},
+        content={"detail": "Internal server error"},
+        headers=cors_headers or None,
     )
 
 
@@ -664,93 +687,106 @@ def get_audit_events(
 
 
 def _background_bootstrap():
-    """Fast, idempotent startup bootstrap. Heavy AI/ChromaDB initialization is deferred until first use."""
-    already_seeded = False
-    has_feature_config = False
+    """Fast, idempotent startup bootstrap. Never crashes the FastAPI process if DB/Neon is waking up."""
     try:
-        db = SessionLocal()
-        try:
-            org_row = db.execute(
-                text("SELECT 1 FROM organizations WHERE name = 'Acme Corp' LIMIT 1")
-            ).first()
-            already_seeded = org_row is not None
-            if already_seeded:
-                fp_row = db.execute(text("SELECT 1 FROM feature_permissions LIMIT 1")).first()
-                has_feature_config = fp_row is not None
-        finally:
-            db.close()
-    except Exception:
         already_seeded = False
-
-    if not already_seeded:
-        try:
-            Base.metadata.create_all(bind=engine)
-            run_safe_migrations()
-            print("Base.metadata.create_all and safe migrations executed successfully.")
-        except Exception as ddl_err:
-            print(f"Base.metadata.create_all notice: {ddl_err}")
-
+        has_feature_config = False
         try:
             db = SessionLocal()
             try:
-                user_count = db.query(User).count()
+                org_row = db.execute(
+                    text("SELECT 1 FROM organizations WHERE name = 'Acme Corp' LIMIT 1")
+                ).first()
+                already_seeded = org_row is not None
+                if already_seeded:
+                    fp_row = db.execute(text("SELECT 1 FROM feature_permissions LIMIT 1")).first()
+                    has_feature_config = fp_row is not None
             finally:
                 db.close()
+        except Exception as probe_err:
+            print(f"Startup DB readiness check notice (Neon may be waking up): {probe_err}")
+            already_seeded = False
 
-            if user_count == 0:
-                print("Database empty: running seed_database()...")
-                from backend.seed import seed_database
-                seed_database()
-            ensure_new_feature_defaults()
-        except Exception as seed_err:
-            print(f"Startup database seeding check error: {seed_err}")
-
-        # Ensure metadata records exist in PostgreSQL documents table for Org 1 without initializing ChromaDB
-        try:
-            demo_dir = os.path.join(os.path.dirname(__file__), "demo_docs")
-            pdf_hr = os.path.join(demo_dir, "HR_Leave_Policy.pdf")
-            pdf_remote = os.path.join(demo_dir, "Remote_Work_Policy.pdf")
-            db = SessionLocal()
+        if not already_seeded:
             try:
-                admin_user = db.query(User).filter(User.org_id == 1, User.role == "Admin").first()
-                admin_id = admin_user.id if admin_user else None
-                demo_files = [
-                    ("HR_Leave_Policy.pdf", "HR Leave & Time-Off Policy", "HR & People Ops", pdf_hr),
-                    ("Remote_Work_Policy.pdf", "Remote & Hybrid Work Policy", "Operations", pdf_remote),
-                ]
-                for fn, title, cat, path in demo_files:
-                    existing = db.query(Document).filter(Document.org_id == 1, Document.filename == fn).first()
-                    if not existing:
-                        chunk_count = 11 if "Leave" in fn else 10
-                        size = os.path.getsize(path) if os.path.exists(path) else 0
-                        db.add(
-                            Document(
-                                org_id=1,
-                                uploaded_by=admin_id,
-                                title=title,
-                                filename=fn,
-                                file_path=path,
-                                file_size=size,
-                                category=cat,
-                                chunk_count=chunk_count,
+                Base.metadata.create_all(bind=engine)
+                run_safe_migrations()
+                print("Base.metadata.create_all and safe migrations executed successfully.")
+            except Exception as ddl_err:
+                print(f"Base.metadata.create_all notice: {ddl_err}")
+
+            try:
+                db = SessionLocal()
+                try:
+                    user_count = db.query(User).count()
+                finally:
+                    db.close()
+
+                if user_count == 0:
+                    print("Database empty: running seed_database()...")
+                    from backend.seed import seed_database
+                    seed_database()
+                ensure_new_feature_defaults()
+            except Exception as seed_err:
+                print(f"Startup database seeding check error: {seed_err}")
+
+            # Ensure metadata records exist in PostgreSQL documents table for Org 1 without initializing ChromaDB
+            try:
+                demo_dir = os.path.join(os.path.dirname(__file__), "demo_docs")
+                pdf_hr = os.path.join(demo_dir, "HR_Leave_Policy.pdf")
+                pdf_remote = os.path.join(demo_dir, "Remote_Work_Policy.pdf")
+                db = SessionLocal()
+                try:
+                    admin_user = db.query(User).filter(User.org_id == 1, User.role == "Admin").first()
+                    admin_id = admin_user.id if admin_user else None
+                    demo_files = [
+                        ("HR_Leave_Policy.pdf", "HR Leave & Time-Off Policy", "HR & People Ops", pdf_hr),
+                        ("Remote_Work_Policy.pdf", "Remote & Hybrid Work Policy", "Operations", pdf_remote),
+                    ]
+                    for fn, title, cat, path in demo_files:
+                        existing = db.query(Document).filter(Document.org_id == 1, Document.filename == fn).first()
+                        if not existing:
+                            chunk_count = 11 if "Leave" in fn else 10
+                            size = os.path.getsize(path) if os.path.exists(path) else 0
+                            db.add(
+                                Document(
+                                    org_id=1,
+                                    uploaded_by=admin_id,
+                                    title=title,
+                                    filename=fn,
+                                    file_path=path,
+                                    file_size=size,
+                                    category=cat,
+                                    chunk_count=chunk_count,
+                                )
                             )
-                        )
-                db.commit()
-            finally:
-                db.close()
-        except Exception as doc_err:
-            print(f"Startup document metadata sync notice: {doc_err}")
-    else:
-        run_safe_migrations()
-        if not has_feature_config:
-            ensure_new_feature_defaults()
-        print("Fast startup: Acme Corp already seeded, skipped heavy seeders.")
+                    db.commit()
+                finally:
+                    db.close()
+            except Exception as doc_err:
+                print(f"Startup document metadata sync notice: {doc_err}")
+        else:
+            try:
+                run_safe_migrations()
+            except Exception as mig_err:
+                print(f"Startup safe migration notice: {mig_err}")
+            if not has_feature_config:
+                try:
+                    ensure_new_feature_defaults()
+                except Exception as feat_err:
+                    print(f"Startup feature defaults notice: {feat_err}")
+            print("Fast startup: Acme Corp already seeded, skipped heavy seeders.")
+    except Exception as boot_err:
+        print(f"Startup background bootstrap caught unexpected error: {boot_err}")
 
 
 @app.on_event("startup")
 def on_startup():
     import threading
-    threading.Thread(target=_background_bootstrap, daemon=True).start()
+    try:
+        threading.Thread(target=_background_bootstrap, daemon=True).start()
+    except Exception as start_err:
+        print(f"Failed to start background bootstrap thread: {start_err}")
 
 
 # Phase 3: Document Ingestion & RAG Knowledge Schemas

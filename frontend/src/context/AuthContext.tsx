@@ -75,13 +75,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = async (email: string, password: string): Promise<void> => {
     setError(null);
 
-    const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ email: email.trim(), password }),
-    });
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 25000);
+
+    let response: Response;
+    try {
+      response = await fetch(`${API_BASE_URL}/api/auth/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ email: email.trim(), password }),
+        signal: controller.signal,
+      });
+    } catch (fetchErr: any) {
+      const isTimeout = fetchErr?.name === 'AbortError';
+      const message = isTimeout
+        ? 'Request timed out while contacting the authentication server. The backend may be waking up or unavailable — please retry in a moment.'
+        : 'Network or CORS error: unable to reach the authentication server. The backend may be offline, redeploying, or blocking this origin.';
+      const err = new Error(message);
+      (err as any).code = isTimeout ? 'TIMEOUT' : 'NETWORK';
+      setError(message);
+      throw err;
+    } finally {
+      window.clearTimeout(timeoutId);
+    }
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
@@ -91,9 +109,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ? 'Invalid email or password'
           : response.status === 403
           ? 'Your account is deactivated. Contact your administrator.'
+          : response.status >= 500
+          ? `Authentication server error (HTTP ${response.status}). The backend may be restarting — please try again shortly.`
           : `Authentication failed (${response.status})`);
       const err = new Error(message);
       (err as any).status = response.status;
+      (err as any).code = response.status === 401 ? 'INVALID_CREDENTIALS' : response.status >= 500 ? 'SERVER_ERROR' : 'HTTP_ERROR';
       setError(message);
       throw err;
     }

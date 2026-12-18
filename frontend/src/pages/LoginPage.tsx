@@ -120,10 +120,24 @@ export const LoginPage: React.FC = () => {
       await login(em, pw);
       navigate('/', { replace: true });
     } catch (err: any) {
-      if (err?.status === 401) {
+      if (err?.status === 401 || err?.code === 'INVALID_CREDENTIALS') {
         setErrorMessage('Invalid email or password. Please verify your credentials.');
       } else if (err?.status === 403) {
         setErrorMessage(err.message || 'Your account is currently deactivated.');
+      } else if (err?.code === 'TIMEOUT') {
+        setErrorMessage(
+          err.message ||
+            'Request timed out while reaching the backend server. It may be waking up — please try again.'
+        );
+      } else if (err?.code === 'NETWORK') {
+        setErrorMessage(
+          err.message ||
+            'Network or CORS error: unable to reach the authentication server. The backend may be offline or redeploying.'
+        );
+      } else if (err?.code === 'SERVER_ERROR') {
+        setErrorMessage(
+          err.message || 'Authentication server returned an error. Please try again shortly.'
+        );
       } else {
         setErrorMessage(err?.message || 'Unable to connect to the authentication server.');
       }

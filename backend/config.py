@@ -13,5 +13,5 @@ ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24  # 24 hours
 
 _allowed_origins_raw = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:3000")
 ALLOWED_ORIGINS: List[str] = [
-    origin.strip() for origin in _allowed_origins_raw.split(",") if origin.strip()
+    origin.strip().rstrip("/") for origin in _allowed_origins_raw.split(",") if origin.strip()
 ]

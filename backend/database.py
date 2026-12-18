@@ -6,8 +6,10 @@ from backend.config import DATABASE_URL
 
 
 def get_resolved_db_url(url_str: str) -> str:
-    # Ensure psycopg2 driver is specified if dialect is plain postgresql://
-    if url_str.startswith("postgresql://"):
+    # Normalize postgres:// and postgresql:// to explicit psycopg2 driver for SQLAlchemy 2.x
+    if url_str.startswith("postgres://"):
+        url_str = url_str.replace("postgres://", "postgresql+psycopg2://", 1)
+    elif url_str.startswith("postgresql://"):
         url_str = url_str.replace("postgresql://", "postgresql+psycopg2://", 1)
 
     parsed = urllib.parse.urlparse(url_str)
@@ -16,26 +18,35 @@ def get_resolved_db_url(url_str: str) -> str:
     if hostname and hostname not in ("localhost", "127.0.0.1") and url_str.startswith("postgresql"):
         query_dict = urllib.parse.parse_qs(parsed.query)
         if "hostaddr" not in query_dict:
-            ip = None
-            candidate_ips = ["100.52.73.92", "44.218.206.133", "23.23.139.245"]
-            for cand in candidate_ips:
-                try:
-                    sock = socket.socket()
-                    sock.settimeout(2.0)
-                    sock.connect((cand, 5432))
-                    sock.close()
-                    ip = cand
-                    break
-                except Exception:
-                    continue
+            # Only fall back to known IPs if DNS resolution itself fails (e.g. restricted local DNS).
+            dns_ok = False
+            try:
+                socket.getaddrinfo(hostname, parsed.port or 5432, type=socket.SOCK_STREAM)
+                dns_ok = True
+            except Exception:
+                dns_ok = False
 
-            if ip:
-                cleaned_query = {k: v for k, v in query_dict.items() if k != "channel_binding"}
-                cleaned_query["hostaddr"] = [ip]
-                new_query_str = urllib.parse.urlencode(cleaned_query, doseq=True)
-                url_str = urllib.parse.urlunparse(
-                    (parsed.scheme, parsed.netloc, parsed.path, parsed.params, new_query_str, parsed.fragment)
-                )
+            if not dns_ok:
+                ip = None
+                candidate_ips = ["100.52.73.92", "44.218.206.133", "23.23.139.245"]
+                for cand in candidate_ips:
+                    try:
+                        sock = socket.socket()
+                        sock.settimeout(2.0)
+                        sock.connect((cand, parsed.port or 5432))
+                        sock.close()
+                        ip = cand
+                        break
+                    except Exception:
+                        continue
+
+                if ip:
+                    cleaned_query = {k: v for k, v in query_dict.items() if k != "channel_binding"}
+                    cleaned_query["hostaddr"] = [ip]
+                    new_query_str = urllib.parse.urlencode(cleaned_query, doseq=True)
+                    url_str = urllib.parse.urlunparse(
+                        (parsed.scheme, parsed.netloc, parsed.path, parsed.params, new_query_str, parsed.fragment)
+                    )
 
     return url_str
 
@@ -49,6 +60,7 @@ else:
     engine_kwargs["pool_recycle"] = 240
     engine_kwargs["pool_size"] = 5
     engine_kwargs["max_overflow"] = 10
+    engine_kwargs["connect_args"] = {"connect_timeout": 10}
 
 engine = create_engine(resolved_url, **engine_kwargs)
 
