@@ -1,10 +1,8 @@
 import os
 from datetime import datetime, timezone
 from typing import Any, Dict, List
-import google.generativeai as genai
 from sqlalchemy.orm import Session
 
-from backend.config import GEMINI_API_KEY
 from backend.models import Project, Task, User, ProjectMilestone
 
 
